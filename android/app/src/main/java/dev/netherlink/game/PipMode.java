@@ -3,45 +3,52 @@ package dev.netherlink.game;
 import android.app.Activity;
 import android.app.PictureInPictureParams;
 import android.content.pm.PackageManager;
-import android.content.res.Configuration;
-import android.graphics.Rect;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.util.Rational;
-import android.view.Gravity;
 import android.view.SurfaceView;
-import android.widget.FrameLayout;
-
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 电脑或 Agent 启动的游戏以画中画运行（GameLauncher.Request 决定，经 EXTRA_PICTURE_IN_PICTURE 传入）。
  *
- * 系统把画中画里的 Activity 视为"可见但已暂停"，窗口也只有几百像素宽。游戏必须感觉不到这两件事：
- * - NlGameActivity 按 keepsRunning() 不把暂停与失去焦点交给引擎；
- * - 整个会话都按横屏的全屏尺寸渲染：SurfaceView 的缓冲区、交给引擎的内容区域与 Configuration、
- *   引擎查询到的屏幕尺寸全部一致（缺一个，引擎就会按小窗的大小只画缓冲区的一角），由系统缩放显示。界面布局、截图和触控坐标因此都不变。
- * dev 版 MainActivity 自己对窗口变化的处理会绕过这些设置，所以 NlGameActivity 跳过它。
+ * 系统把画中画里的 Activity 视为"可见但已暂停"。NlGameActivity 按 keepsRunning() 不把暂停与失去焦点交给引擎，
+ * 游戏因此继续运行。
+ *
+ * 例外是用户从全屏离开的那一刻：系统会先销毁画面图层、旋转屏幕，再按小窗大小重建。引擎若在此期间运行，会按过渡中的
+ * 尺寸重设画面，之后只清屏、不再绘制（实测无法再恢复）。所以离开前先让引擎正常暂停，小窗稳定后再恢复，与切到后台再回来相同。
+ *
+ * 渲染尺寸跟随小窗，不用 setFixedSize 保持全屏尺寸：实测引擎会按小窗的大小绘制，缓冲区更大时只画左下角一块，
+ * 其余是花屏；锁住交给引擎的内容区域、Configuration 与 MainActivity 的屏幕尺寸方法也改变不了。
  * 只在主线程使用。
  */
 final class PipMode {
     private static final long RETRY_MS = 100;
     private static final long GIVE_UP_MS = 15_000;
     private static final long ENTER_TIMEOUT_MS = 3_000;
+    /** 图层保持同样大小这么多次检查后，视为切换已经结束。 */
+    private static final int SETTLED_CHECKS = 4;
+    private static final int MAX_CHECKS = 50;
+
+    /** 引擎的生命周期，由 NlGameActivity 实现；都可以重复调用。 */
+    interface Engine {
+        void suspend();
+
+        void resume();
+
+        /** 把窗口当前的尺寸重新告诉引擎。 */
+        void refresh();
+    }
+
     /** 系统允许的最大宽高比是 2.39:1。 */
     private static final float MAX_RATIO = 2.39f;
 
-    /** 渲染尺寸与对应的配置；只在 wanted() 时使用。 */
-    final int width;
-    final int height;
-    final Configuration configuration;
-
     private final Activity activity;
-    private final Set<String> sources = ConcurrentHashMap.newKeySet();
     private final boolean wanted;
+    private final Engine engine;
+    private final BlankRepair repair;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable enterFirst = this::enterFirst;
     private final Runnable enterTimeout = this::enterTimedOut;
@@ -49,84 +56,20 @@ final class PipMode {
     private boolean failed;
     private boolean entering;
     private long waitingSince;
+    private boolean suspended; // 离开全屏时暂停了引擎，等小窗稳定后恢复
+    private int generation;
+    private String refusal;
 
-    @SuppressWarnings("deprecation") // 需要整个屏幕的尺寸，而不是当前窗口的
-    PipMode(Activity activity, boolean wanted) {
+    PipMode(Activity activity, boolean wanted, Engine engine) {
         this.activity = activity;
         this.wanted = wanted;
-        DisplayMetrics display = new DisplayMetrics();
-        activity.getWindowManager().getDefaultDisplay().getRealMetrics(display);
-        width = Math.max(display.widthPixels, display.heightPixels);
-        height = Math.min(display.widthPixels, display.heightPixels);
-        configuration = new Configuration(activity.getResources().getConfiguration());
-        configuration.orientation = Configuration.ORIENTATION_LANDSCAPE;
-        configuration.screenWidthDp = Math.round(width / display.density);
-        configuration.screenHeightDp = Math.round(height / display.density);
-    }
-
-    boolean wanted() {
-        return wanted;
-    }
-
-    /** 取渲染尺寸，并在会话记录里留下引擎从哪里取尺寸（每个来源一次）；可在引擎线程调用。 */
-    int width(String source) {
-        if (sources.size() < 12 && sources.add(source)) {
-            Bootstrap.record("pip_size", Bootstrap.detail("source", source));
-        }
-        return width;
-    }
-
-    int height(String source) {
-        width(source);
-        return height;
+        this.engine = engine;
+        this.repair = new BlankRepair(activity, engine);
     }
 
     /** 正在或即将处于画中画：引擎继续运行。 */
     boolean keepsRunning() {
         return entering || activity.isInPictureInPictureMode();
-    }
-
-    /** 在 onCreate 之后调用：此后视图怎样变化，缓冲区都保持全屏尺寸，画面按比例居中。 */
-    void attach() {
-        SurfaceView surface = activity.getWindow() == null ? null
-                : ScreenCapture.findSurface(activity.getWindow().getDecorView());
-        if (!wanted || surface == null) {
-            return;
-        }
-        keepSize();
-        surface.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> keepSize());
-        if (surface.getParent() instanceof FrameLayout) {
-            FrameLayout parent = (FrameLayout) surface.getParent();
-            parent.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> fit(surface, r - l, b - t));
-        }
-    }
-
-    private void fit(SurfaceView surface, int parentWidth, int parentHeight) {
-        if (parentWidth <= 0 || parentHeight <= 0) {
-            return;
-        }
-        float scale = Math.min((float) parentWidth / width, (float) parentHeight / height);
-        int fitWidth = Math.max(1, Math.round(width * scale));
-        int fitHeight = Math.max(1, Math.round(height * scale));
-        FrameLayout.LayoutParams layout = (FrameLayout.LayoutParams) surface.getLayoutParams();
-        if (layout.width != fitWidth || layout.height != fitHeight || layout.gravity != Gravity.CENTER) {
-            layout.width = fitWidth;
-            layout.height = fitHeight;
-            layout.gravity = Gravity.CENTER;
-            main.post(() -> surface.setLayoutParams(layout)); // 正在布局时不能直接再次布局
-        }
-    }
-
-    private void keepSize() {
-        SurfaceView surface = activity.getWindow() == null ? null
-                : ScreenCapture.findSurface(activity.getWindow().getDecorView());
-        if (!wanted || surface == null) {
-            return;
-        }
-        Rect frame = surface.getHolder().getSurfaceFrame();
-        if (frame.width() != width || frame.height() != height) {
-            surface.getHolder().setFixedSize(width, height);
-        }
     }
 
     void onResume() {
@@ -141,21 +84,65 @@ final class PipMode {
         main.removeCallbacks(enterFirst);
         main.removeCallbacks(enterTimeout);
         entering = false;
+        generation++;
+        suspended = false; // 之后由系统的 onResume 恢复
+        repair.cancel();
     }
 
     /** 用户从全屏回到桌面或切换应用。 */
     void onUserLeave() {
-        if (wanted && !keepsRunning() && !enter()) {
-            Bootstrap.record("pip_refused");
+        if (!wanted || keepsRunning()) {
+            return;
+        }
+        repair.cancel();
+        engine.suspend();
+        suspended = enter();
+        if (!suspended) { // 引擎保持暂停：游戏正在退到后台
+            Bootstrap.record("pip_refused", Bootstrap.detail("reason", refusal));
         }
     }
 
     void onChanged(boolean active) {
         main.removeCallbacks(enterTimeout);
         entering = false;
-        started |= active;
-        keepSize();
         Bootstrap.record(active ? "pip_entered" : "pip_exited");
+        repair.watch();
+        int current = ++generation;
+        if (active && suspended) {
+            resumeWhenSettled(current, 0, 0, 0);
+        } else if (started) { // 第一次进入时引擎还没有画面
+            repair.check();
+            main.postDelayed(() -> { // 展开后同样重置成全屏的尺寸
+                if (current == generation) {
+                    engine.refresh();
+                }
+            }, 500);
+        }
+        suspended &= active;
+        started |= active;
+    }
+
+    private void resumeWhenSettled(int current, int checks, int same, int lastSize) {
+        if (current != generation || !activity.isInPictureInPictureMode()) {
+            return;
+        }
+        SurfaceView surface = ScreenCapture.findSurface(activity.getWindow().getDecorView());
+        boolean valid = surface != null && surface.getHolder().getSurface().isValid();
+        int size = valid ? surface.getWidth() * 10_000 + surface.getHeight() : 0;
+        int unchanged = valid && size == lastSize ? same + 1 : 0;
+        if (unchanged < SETTLED_CHECKS && checks < MAX_CHECKS) {
+            main.postDelayed(() -> resumeWhenSettled(current, checks + 1, unchanged, size), RETRY_MS);
+            return;
+        }
+        suspended = false;
+        engine.resume();
+        main.postDelayed(() -> { // 引擎恢复后才处理积压的窗口事件，之后再确认一次尺寸
+            if (current == generation) {
+                engine.refresh();
+            }
+        }, 300);
+        Bootstrap.record("pip_resumed", Bootstrap.detail("checks", checks));
+        repair.check();
     }
 
     // 启动动画期间系统可能暂时拒绝，过一会儿再试
@@ -172,15 +159,24 @@ final class PipMode {
         main.postDelayed(enterFirst, RETRY_MS);
     }
 
+    @SuppressWarnings("deprecation") // 需要整个屏幕的尺寸，而不是当前窗口的
     private boolean enter() {
-        keepSize();
+        DisplayMetrics display = new DisplayMetrics();
+        activity.getWindowManager().getDefaultDisplay().getRealMetrics(display);
+        int width = Math.max(display.widthPixels, display.heightPixels);
+        int height = Math.min(display.widthPixels, display.heightPixels);
         PictureInPictureParams.Builder params = new PictureInPictureParams.Builder()
                 .setAspectRatio(width <= height * MAX_RATIO ? new Rational(width, height) : new Rational(239, 100));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            params.setSeamlessResizeEnabled(true);
+        }
+        refusal = "returned false";
         entering = true; // 系统可能在 enterPictureInPictureMode 返回前就调用 onPause
         try {
             entering = activity.enterPictureInPictureMode(params.build());
         } catch (RuntimeException error) { // 设备不支持，或 Activity 已不在前台
             entering = false;
+            refusal = String.valueOf(error);
         }
         if (entering) {
             main.postDelayed(enterTimeout, ENTER_TIMEOUT_MS);

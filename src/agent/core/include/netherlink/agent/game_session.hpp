@@ -30,7 +30,7 @@ public:
     static constexpr const char* kLoading     = "loading";
     static constexpr const char* kInWorld     = "in_world";
     static constexpr const char* kExited      = "exited";
-    static constexpr std::size_t kMaxEvents   = 60;
+    static constexpr std::size_t kMaxEvents   = 120;
 
     using Clock = std::function<std::int64_t()>; // 毫秒时间戳
 

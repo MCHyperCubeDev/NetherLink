@@ -65,40 +65,6 @@ Java_dev_netherlink_game_EngineBridge_nativeActivityOnly(JNIEnv* env, jclass, jo
     }
 }
 
-// 非虚调用 GameActivity 的方法，不经过 dev 版 MainActivity 的重写。返回 false 表示这个 dev 版没有该方法。
-static bool gameActivityMethod(JNIEnv* env, jobject activity, const char* name, const char* signature,
-                               jclass& type, jmethodID& id) {
-    type = env->FindClass("com/google/androidgamesdk/GameActivity");
-    id   = type == nullptr ? nullptr : env->GetMethodID(type, name, signature);
-    if (id == nullptr) {
-        env->ExceptionClear();
-        return false;
-    }
-    return env->IsInstanceOf(activity, type) == JNI_TRUE;
-}
-
-extern "C" JNIEXPORT jboolean JNICALL Java_dev_netherlink_game_EngineBridge_nativeSurfaceChanged(
-    JNIEnv* env, jclass, jobject activity, jobject holder, jint format, jint width, jint height) {
-    jclass    type = nullptr;
-    jmethodID id   = nullptr;
-    if (!gameActivityMethod(env, activity, "surfaceChanged", "(Landroid/view/SurfaceHolder;III)V", type, id)) {
-        return JNI_FALSE;
-    }
-    env->CallNonvirtualVoidMethod(activity, type, id, holder, format, width, height);
-    return JNI_TRUE;
-}
-
-extern "C" JNIEXPORT jboolean JNICALL Java_dev_netherlink_game_EngineBridge_nativeConfigurationChanged(
-    JNIEnv* env, jclass, jobject activity, jobject configuration) {
-    jclass    type = nullptr;
-    jmethodID id   = nullptr;
-    if (!gameActivityMethod(env, activity, "onConfigurationChanged", "(Landroid/content/res/Configuration;)V", type, id)) {
-        return JNI_FALSE;
-    }
-    env->CallNonvirtualVoidMethod(activity, type, id, configuration);
-    return JNI_TRUE;
-}
-
 extern "C" JNIEXPORT void JNICALL Java_dev_netherlink_game_EngineBridge_nativeJsCall(
     JNIEnv* env, jclass, jobject activity, jstring message, jobject callback) {
     JsCallFn call = gJsCall.load();
