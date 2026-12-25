@@ -302,6 +302,21 @@ public final class Ui {
         return frame;
     }
 
+    // ---- 输入 ----------------------------------------------------------------
+
+    public android.widget.EditText input(String hint, int type) {
+        android.widget.EditText edit = new android.widget.EditText(context);
+        edit.setHint(hint);
+        edit.setInputType(type);
+        edit.setSingleLine(true);
+        edit.setTextSize(16);
+        edit.setTextColor(palette.text);
+        edit.setHintTextColor(palette.textTertiary);
+        edit.setBackground(rounded(palette.surfaceHigh, 14));
+        edit.setPadding(dp(16), dp(14), dp(16), dp(14));
+        return edit;
+    }
+
     // ---- 分段选择 ------------------------------------------------------------
 
     /** 分段选择器：胶囊形底槽，选中项用色调容器高亮。onSelect 在点击未选中项时回调。 */

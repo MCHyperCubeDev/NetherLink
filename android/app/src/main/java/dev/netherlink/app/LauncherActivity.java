@@ -30,6 +30,7 @@ import dev.netherlink.runtime.DevRuntime;
  *
  * 打开 App 绝不自动启动游戏。两条路线：AI 路线的游戏由电脑上的 AI（经 agent）启动和关闭，这里只能停止；
  * 用户调试路线由"开发者调试"卡片启动原版 dev 应用，配合悬浮控制台（design.md §16）。
+ * 存档页（WorldsActivity）可以新建、设置存档并全屏进入，用的是同一个游戏会话。
  * 保持在前台时，从这里启动游戏属于前台启动，不受 Android 10+ 后台启动限制；屏幕常亮。
  */
 public final class LauncherActivity extends NlActivity implements AgentClient.Observer {
@@ -47,6 +48,7 @@ public final class LauncherActivity extends NlActivity implements AgentClient.Ob
 
     private LinearLayout pcCard;
     private LinearLayout gameCard;
+    private LinearLayout worldCard;
     private LinearLayout debugCard;
     private String debugKey;
     private LinearLayout readinessCard;
@@ -191,10 +193,15 @@ public final class LauncherActivity extends NlActivity implements AgentClient.Ob
 
         pcCard = ui.card();
         gameCard = ui.card();
+        worldCard = ui.card();
+        worldCard.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(4));
+        worldCard.addView(ui.listRow(R.drawable.ic_layers, ui.palette.textSecondary, "存档", "新建、设置，或直接进入手机上的存档", null,
+                v -> startActivity(new Intent(this, WorldsActivity.class))), Ui.fill());
         debugCard = ui.card();
         readinessCard = ui.card();
         root.addView(pcCard, ui.top(Ui.fill(), 16));
         root.addView(gameCard, ui.top(Ui.fill(), 12));
+        root.addView(worldCard, ui.top(Ui.fill(), 12));
         root.addView(debugCard, ui.top(Ui.fill(), 12));
         root.addView(readinessCard, ui.top(Ui.fill(), 12));
 
@@ -213,6 +220,7 @@ public final class LauncherActivity extends NlActivity implements AgentClient.Ob
         row.addView(ui.body("正在连接后台服务…"), ui.start(Ui.wrap(), 12));
         pcCard.addView(row);
         gameCard.setVisibility(View.GONE);
+        worldCard.setVisibility(View.GONE);
         debugCard.setVisibility(View.GONE);
         readinessCard.setVisibility(View.GONE);
     }
@@ -223,6 +231,7 @@ public final class LauncherActivity extends NlActivity implements AgentClient.Ob
     public void onState(JSONObject next) {
         state = next;
         gameCard.setVisibility(View.VISIBLE);
+        worldCard.setVisibility(View.VISIBLE);
         debugCard.setVisibility(View.VISIBLE);
         readinessCard.setVisibility(View.VISIBLE);
         renderPc(next.optJSONObject("link"));
@@ -368,9 +377,9 @@ public final class LauncherActivity extends NlActivity implements AgentClient.Ob
             return;
         }
 
-        // 这张卡片只属于 AI 路线：空闲时没有启动按钮（自己测试用下面的"开发者调试"，手动测 AI 路线在诊断页）
+        // 空闲时没有启动按钮：由 AI 启动，或在存档页选一个存档进入
         LinearLayout actions = ui.row();
-        TextView note = ui.caption(running || starting ? "由电脑上的 AI 控制" : "由电脑上的 AI 启动和关闭");
+        TextView note = ui.caption(running || starting ? "AI 也能操作正在运行的游戏" : "由 AI 启动，或从存档页进入");
         note.setTextColor(p.textTertiary);
         actions.addView(note, Ui.weight());
         if (running || starting) {
@@ -643,7 +652,7 @@ public final class LauncherActivity extends NlActivity implements AgentClient.Ob
             default: {
                 JSONObject exit = game.optJSONObject("exit");
                 if (exit == null) {
-                    return "游戏只在 AI 需要时运行";
+                    return "还没有启动过";
                 }
                 return "上次" + Format.exitReason(exit) + " · " + Format.ago(exit.optLong("at"));
             }

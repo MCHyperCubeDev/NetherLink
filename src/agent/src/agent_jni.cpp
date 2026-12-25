@@ -314,6 +314,26 @@ public:
         return future.get();
     }
 
+    // 手机界面的存档管理：直接调用 world.* 方法（与 PC 经链路调用的是同一份），不经过游戏内运行时
+    std::string world(std::string method, json params) {
+        auto promise = std::make_shared<std::promise<std::string>>();
+        auto future  = promise->get_future();
+        asio::post(io_, [this, method = std::move(method), params = std::move(params), promise] {
+            const auto reply = [promise](nl::Result<json> result) {
+                const json envelope = result ? json{{"ok", true}, {"result", result.value()}}
+                                             : json{{"ok", false}, {"error", errorJson(result.error())}};
+                promise->set_value(envelope.dump(-1, ' ', false, json::error_handler_t::replace));
+            };
+            const auto found = method.starts_with("world.") ? methods_->find(method) : methods_->end();
+            if (found == methods_->end()) {
+                reply(nl::makeError(nl::ErrorCode::invalid_argument, "Unknown world method " + method));
+                return;
+            }
+            found->second(params, reply);
+        });
+        return future.get();
+    }
+
     [[nodiscard]] bool started() {
         std::lock_guard lock(mutex_);
         return thread_.joinable();
@@ -725,6 +745,17 @@ extern "C" JNIEXPORT jstring JNICALL Java_dev_netherlink_agent_NativeAgent_sessi
         return toJava(env, R"({"ok":false,"error":{"code":"internal_error","message":"agent is not started"}})");
     }
     return toJava(env, Agent::instance().session(toUtf8(env, op), args ? toUtf8(env, args) : std::string()));
+}
+
+extern "C" JNIEXPORT jstring JNICALL Java_dev_netherlink_agent_NativeAgent_world(JNIEnv* env, jclass, jstring method, jstring paramsJson) {
+    if (!Agent::instance().started()) {
+        return notStarted(env);
+    }
+    json params = json::parse(paramsJson ? toUtf8(env, paramsJson) : std::string("{}"), nullptr, false);
+    if (!params.is_object()) {
+        return toJava(env, R"({"ok":false,"error":{"code":"invalid_argument","message":"params must be a JSON object"}})");
+    }
+    return toJava(env, Agent::instance().world(toUtf8(env, method), std::move(params)));
 }
 
 extern "C" JNIEXPORT void JNICALL Java_dev_netherlink_agent_NativeAgent_publishState(JNIEnv* env, jclass, jstring stateJson) {

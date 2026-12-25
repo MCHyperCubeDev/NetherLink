@@ -549,7 +549,7 @@ PC 是 Mod 的唯一数据源，设备上的包可以随时丢弃并重建。由
 
 **包与存档**：
 - 包名 = `manifest.json` 的 `header.uuid` 去掉横线、转小写（与 MCDevTool 相同），不同 Mod 的目录同名（例如都叫 `BP`）也不会冲突；同一目录里两个包 uuid 相同时报错。
-- 每个存档有一份配置 `files/nl/worlds/<id>.json`：名称、创建选项、启用的包。`nlk world create` 写配置，数据在第一次进入时由引擎按配置生成；`reset` 只删数据，`remove` 连配置一起删。正在使用的存档不能删除或重置（退出码 4）。
+- 每个存档有一份配置 `files/nl/worlds/<id>.json`：名称、创建选项、启用的包。`nlk world create` 写配置，数据在第一次进入时由引擎按配置生成；`reset` 只删数据，`remove` 连配置一起删。正在使用的存档不能删除或重置（退出码 4）。手机主页的"存档"页（`WorldsActivity`）经 `IAgentService.world` 调用同一份 `world.*` 实现。
 - `nlk sync --world <id>` 把这次同步的包设为这个存档启用的全部包；同一个包可以被多个存档启用。同步过的包登记在 `files/nl/sync/packs.json`，没有任何存档再启用时删除（只删登记过的，其他来源的包不动）。
 - 进世界脚本（`nl_start_world.py`，APK 资源）每次执行都重新读取存档配置，所以同步后重进存档就会带上新的包列表。
 

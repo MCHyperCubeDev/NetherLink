@@ -117,7 +117,9 @@ public final class GameLauncher {
                     : worldId.equals(GameContract.DEFAULT_WORLD_ID) ? GameContract.DEFAULT_WORLD_NAME : worldId;
             Intent intent = new Intent()
                     .setClassName(context, GameContract.DECLARED_ACTIVITY)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    // CLEAR_TASK：游戏被系统回收后，它的页面记录还留在任务里；不清掉的话系统会用上一次的 Intent 重建页面，
+                    // 进入的就是上一次的存档（实测），而不是这次指定的
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)
                     .putExtra(GameContract.EXTRA_SESSION_ID, sessionId)
                     .putExtra(GameContract.EXTRA_SESSION_DIR, sessionDir.getAbsolutePath())
                     .putExtra(GameContract.EXTRA_RUNTIME_APK, runtime.sourceDir)

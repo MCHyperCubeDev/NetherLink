@@ -536,7 +536,7 @@ public final class OnboardingActivity extends NlActivity implements AgentClient.
         card.addView(header, Ui.fill());
 
         codeBody = ui.column();
-        codeInput = input("······", InputType.TYPE_CLASS_NUMBER);
+        codeInput = ui.input("······", InputType.TYPE_CLASS_NUMBER);
         codeInput.setFilters(new InputFilter[] {new InputFilter.LengthFilter(6)});
         codeInput.setTextSize(28);
         codeInput.setLetterSpacing(0.5f);
@@ -553,7 +553,7 @@ public final class OnboardingActivity extends NlActivity implements AgentClient.
         findStatus = ui.caption("");
         addressHeader.addView(findStatus, ui.start(Ui.wrap(), 8));
         codeBody.addView(addressHeader, ui.top(Ui.fill(), 18));
-        addressInput = input("例如 192.168.1.10:47100", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        addressInput = ui.input("例如 192.168.1.10:47100", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         codeBody.addView(addressInput, ui.top(Ui.fill(), 8));
         foundRow = ui.row();
         foundRow.setVisibility(View.GONE);
@@ -664,19 +664,6 @@ public final class OnboardingActivity extends NlActivity implements AgentClient.
         public void afterTextChanged(Editable text) {
             onChange.run();
         }
-    }
-
-    private EditText input(String hint, int type) {
-        EditText edit = new EditText(this);
-        edit.setHint(hint);
-        edit.setInputType(type);
-        edit.setSingleLine(true);
-        edit.setTextSize(16);
-        edit.setTextColor(ui.palette.text);
-        edit.setHintTextColor(ui.palette.textTertiary);
-        edit.setBackground(ui.rounded(ui.palette.surfaceHigh, 14));
-        edit.setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14));
-        return edit;
     }
 
     // ---- 组件 ----------------------------------------------------------------

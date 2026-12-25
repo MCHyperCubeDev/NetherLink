@@ -176,6 +176,11 @@ public final class AgentService extends Service {
         }
 
         @Override
+        public String world(String method, String paramsJson) {
+            return NativeAgent.world(method, paramsJson != null ? paramsJson : "{}");
+        }
+
+        @Override
         public String confirmRuntime() {
             return controller.confirmRuntime().toString();
         }

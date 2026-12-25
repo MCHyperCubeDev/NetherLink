@@ -15,6 +15,9 @@ interface IAgentService {
     String launchGame(String requestJson);
     String stopGame();
 
+    // 存档管理：与 PC 的 world.list / create / configure / remove / reset 走同一实现，返回 {"ok":true,"result":...}
+    String world(String method, String paramsJson);
+
     // 首次确认 dev 运行时
     String confirmRuntime();
 
