@@ -14,7 +14,7 @@ import android.view.ViewGroup;
 /**
  * 小窗与全屏互相切换后，引擎可能只清屏而不再画世界和界面（实测画面只剩天空色，游戏仍在运行，且不会自行恢复）。
  * 切换后检查画面，确实是纯色时依次尝试让引擎重建画面，有效就停
- * （只改变视图大小、重建图层、暂停再恢复，实测都无效；真正退到后台再回来有效，它还多了"停止"与"启动"通知）。每一步的结果写进会话记录。
+ * （只改变视图大小、只重建图层、只暂停再恢复，实测都无效）。每一步的结果写进会话记录。
  * 只在主线程使用。
  */
 final class BlankRepair {
@@ -25,7 +25,7 @@ final class BlankRepair {
     private static final int SAMPLE_WIDTH = 64;
     private static final int SAMPLE_HEIGHT = 32;
     private static final int TOLERANCE = 6;
-    private static final String[] STEPS = {"stop", "config"};
+    private static final String[] STEPS = {"config", "background"};
 
     private final Activity activity;
     private final PipMode.Engine engine;
@@ -137,23 +137,20 @@ final class BlankRepair {
         if (surface == null) {
             return;
         }
-        if (step == 1) {
+        if (step == 0) {
             engine.refresh();
             return;
         }
-        // 完整地经历一次切到后台再回来：暂停、停止、销毁并重建图层、启动、恢复
+        // 完整地经历一次切到后台再回来：先暂停，再销毁并重建图层，最后恢复
         engine.suspend();
-        engine.stopped(true);
         surface.setVisibility(View.INVISIBLE);
         restore = () -> {
             surface.setVisibility(View.VISIBLE);
-            engine.stopped(false);
             engine.resume();
         };
         main.postDelayed(() -> surface.setVisibility(View.VISIBLE), REDO_MS);
         main.postDelayed(() -> {
             restore = null;
-            engine.stopped(false);
             engine.resume();
         }, 2 * REDO_MS);
     }

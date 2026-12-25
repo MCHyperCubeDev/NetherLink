@@ -265,22 +265,7 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
         if (!engineFocused) {
             focusEngine(true);
         }
-    }
-
-    @Override
-    public void stopped(boolean stopped) {
-        if (nativeHandle == 0) {
-            return;
-        }
-        try {
-            if (stopped) {
-                super.onStopNative(nativeHandle);
-            } else {
-                super.onStartNative(nativeHandle);
-            }
-        } catch (LinkageError error) {
-            Bootstrap.record("engine_stop_failed", Bootstrap.error(error));
-        }
+        refresh();
     }
 
     @Override
