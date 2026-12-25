@@ -717,7 +717,9 @@ final class AgentController {
                     ? "手机上的 dev 版还没有确认使用：请在 NetherLink 的首次向导中确认"
                     : "手机上没有安装我的世界测试版（dev 版）");
         }
-        JSONObject result = launch(GameLauncher.Request.fromJson(params.toString()));
+        GameLauncher.Request request = GameLauncher.Request.fromJson(params.toString());
+        request.pictureInPicture = true;
+        JSONObject result = launch(request);
         try {
             if (result.optBoolean("ok")) {
                 result.put("reused", false).put("phase", PHASE_LAUNCHING).put("world_epoch", 0);

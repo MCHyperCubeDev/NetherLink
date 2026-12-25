@@ -11,7 +11,7 @@ import android.util.Rational;
 import android.view.SurfaceView;
 
 /**
- * 后台启动的游戏以画中画运行（GameLauncher 决定，经 EXTRA_PICTURE_IN_PICTURE 传入）。
+ * 电脑或 Agent 启动的游戏以画中画运行（GameLauncher.Request 决定，经 EXTRA_PICTURE_IN_PICTURE 传入）。
  *
  * 系统把画中画里的 Activity 视为"可见但已暂停"，窗口也只有几百像素宽。游戏必须感觉不到这两件事：
  * - NlGameActivity 按 keepsRunning() 不把暂停与失去焦点交给引擎；
@@ -64,7 +64,7 @@ final class PipMode {
 
     /** 用户从全屏回到桌面或切换应用。 */
     void onUserLeave() {
-        if (wanted && started && !keepsRunning()) {
+        if (wanted && !keepsRunning()) { // 还没来得及进入时用户就离开，也在这里进入
             enter();
         }
     }

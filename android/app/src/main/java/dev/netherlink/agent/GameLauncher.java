@@ -34,6 +34,11 @@ public final class GameLauncher {
         public String worldName;
         public String engineParams;
         public String debugScript;
+        /**
+         * 电脑或 Agent 发起的启动一律用画中画，只有在手机上点的启动是全屏。不按"NetherLink 是否在前台"判断：
+         * 系统报告的进程重要性不可靠，实测（小米 23117RK66C）用户停在别的应用时仍报告前台。
+         */
+        public boolean pictureInPicture;
 
         /** {"world":..,"world_name":..,"params":..}；无法解析时返回默认请求。 */
         public static Request fromJson(String text) {
@@ -90,8 +95,6 @@ public final class GameLauncher {
                 return failure("internal_error", "agent 运行时接入点未能启动");
             }
 
-            boolean background = !onScreen(context); // 结束旧进程之前判断：用户正全屏看着游戏时，重启后仍是全屏
-
             // 先等旧的游戏进程真正退出再启动：killProcess 是异步的，旧进程还在时它的 MainActivity（singleTop）仍在栈顶，
             // 新的启动会交给它（START_DELIVERED_TO_TOP），随后旧进程退出，新的 :game 进程不会启动
             if (!killGameProcessAndWait(context, GAME_EXIT_TIMEOUT_MS)) {
@@ -126,7 +129,7 @@ public final class GameLauncher {
                     .putExtra(GameContract.EXTRA_WORLD_NAME, worldName)
                     .putExtra(GameContract.EXTRA_RUNTIME_PORT, port)
                     .putExtra(GameContract.EXTRA_RUNTIME_TOKEN, token)
-                    .putExtra(GameContract.EXTRA_PICTURE_IN_PICTURE, background)
+                    .putExtra(GameContract.EXTRA_PICTURE_IN_PICTURE, request.pictureInPicture)
                     .putExtra(GameContract.EXTRA_ENV, env);
             if (request.debugScript != null) {
                 intent.putExtra(GameContract.EXTRA_DEBUG_SCRIPT, request.debugScript);
@@ -141,7 +144,7 @@ public final class GameLauncher {
                     .put("session_dir", sessionDir.getAbsolutePath())
                     .put("world_id", worldId)
                     .put("world_name", worldName)
-                    .put("picture_in_picture", background)
+                    .put("picture_in_picture", request.pictureInPicture)
                     .put("runtime_port", port)
                     .put("runtime_token", token); // 只交给 AgentController，不对外返回
         } catch (JSONException e) {
@@ -149,23 +152,6 @@ public final class GameLauncher {
         } catch (RuntimeException e) {
             return failure("internal_error", String.valueOf(e));
         }
-    }
-
-    /** 用户正在看 NetherLink 的页面或全屏的游戏。画中画里的游戏只是"可见"，不算。 */
-    private static boolean onScreen(Context context) {
-        ActivityManager manager = context.getSystemService(ActivityManager.class);
-        List<ActivityManager.RunningAppProcessInfo> processes = manager.getRunningAppProcesses();
-        if (processes == null) {
-            return false;
-        }
-        String app = context.getPackageName();
-        for (ActivityManager.RunningAppProcessInfo process : processes) {
-            if ((app.equals(process.processName) || (app + GAME_PROCESS_SUFFIX).equals(process.processName))
-                    && process.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /** 当前游戏进程的 pid，没有时返回 0。 */
