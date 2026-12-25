@@ -3,7 +3,7 @@ import json
 import httpx
 from conftest import HERE, TOKEN
 
-READ = {"status", "logs", "screenshot", "observe", "ui_tree", "ui_find", "ui_wait", "world_list", "job",
+READ = {"status", "logs", "screenshot", "observe", "ui_tree", "ui_find", "ui_wait", "world_list", "job", "mod_audit_url",
         "record", "recording_frames"}  # fmt: skip
 CONTROL = {"launch", "stop", "reload", "ui_click", "game_input"}
 

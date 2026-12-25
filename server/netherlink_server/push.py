@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any
 
+from .audit import Audit
 from .nlk import Nlk, Refused
 
 log = logging.getLogger("netherlink.push")
@@ -62,6 +63,7 @@ class Ticket:
     expires: float
     packs: list[Pack] | None = None  # set for the second pass
     plan: dict[str, Any] | None = None
+    audit: bool = False  # only look at the packs, for /audit/ addresses
 
 
 def relative(text: str) -> str:
@@ -267,15 +269,27 @@ class Pusher:
         await self._remote(world, [])  # says early that no phone is there, or that the name is bad
         return self._issue(Ticket(world, paths, reload, time.monotonic() + TICKET_SECONDS))
 
-    async def receive(self, key: str, body: AsyncIterator[bytes]) -> dict[str, Any] | None:
+    def audit_ticket(self, paths: list[str]) -> str:
+        """The same for a check of the packs, which needs no phone."""
+        return self._issue(Ticket("", paths, "none", time.monotonic() + TICKET_SECONDS, audit=True))
+
+    async def receive(self, key: str, body: AsyncIterator[bytes], audit: bool = False) -> dict[str, Any] | None:
         """One pass; None if the address is not valid."""
-        ticket = self._tickets.pop(key, None)
-        if ticket is None or ticket.expires < time.monotonic():
+        ticket = self._tickets.get(key)
+        if ticket is None or ticket.audit != audit or ticket.expires < time.monotonic():
             return None
+        del self._tickets[key]
         source = Incoming(body, asyncio.get_running_loop())
+        if audit:
+            return await asyncio.to_thread(self._audit, Audit(ticket.paths), source)
         if ticket.packs is None:
             return await self._preview(ticket, source)
         return await self._apply(ticket, source)
+
+    def _audit(self, audit: Audit, source: Incoming) -> dict[str, Any]:
+        for name, size, data in entries(source, self.limit):
+            audit.add(name, size, data)
+        return audit.report()
 
     # ---- First pass ----
 
