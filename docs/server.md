@@ -116,7 +116,7 @@ claude mcp add --transport http netherlink https://<主机名>.<tailnet>.ts.net/
 
 | 权限 | 内容 | 默认 |
 |---|---|---|
-| `read` | 状态、日志、截图、控件、存档列表，查询 API 文档 | 开 |
+| `read` | 状态、日志、截图、录屏、控件、存档列表，查询 API 文档 | 开 |
 | `control` | 启动、停止、重载、点击和输入 | 开 |
 | `exec` | 在游戏里执行任意 Python、运行测试 | 关 |
 | `sync` | 把 Mod 推送到手机。推送整个 Mod 会**替换**该存档启用的包 | 开 |
@@ -134,6 +134,15 @@ claude mcp add --transport http netherlink https://<主机名>.<tailnet>.ts.net/
 没有开放它的 `minecraft_py`（项目分析与代码审查）：它读取本机目录，而容器里没有项目。需要时在自己电脑上单独运行 mcdk-assistant。
 
 资料随镜像固定在一个版本，由 `docker/Dockerfile` 里的 `MCDK_ASSISTANT`（提交号）决定；更新资料就改它再重新构建。
+
+## 录屏
+
+Agent 用 `record` 录 1 到 60 秒，录的同时可以继续操作，之后得到 12 张按时间排列的画面；想看清某一段时，再用 `recording_frames` 取那几秒的画面，不必重录。
+
+- **只录游戏画面**，录不到别的应用，也不需要录屏授权。没有声音。
+- **节省流量**：默认 640 像素宽、每秒 5 帧，按码率估算每 10 秒约 0.1 MB。Agent 可以为快速动作调高，但一段最多约 4 MB，到了就提前结束。
+- **不长期保存**：录像只放在服务器内存里，保留最近 3 段，最多 30 分钟；手机上的文件传完就删除。
+- 需要带录屏功能的 APK；旧版会提示更新。
 
 ### Agent 怎样推送 Mod
 

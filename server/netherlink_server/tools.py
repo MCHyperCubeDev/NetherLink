@@ -26,6 +26,7 @@ from .credentials import Store, same
 from .nlk import Nlk, Refused, Reply
 from .oauth import PATHS, SignIn
 from .push import Pusher
+from .recording import Recorder
 
 log = logging.getLogger("netherlink.mcp")
 
@@ -41,6 +42,8 @@ Typical order: status, launch, then screenshot, logs or ui_find to look and ui_c
 - A result with needs_user_action means a person has to do something on the phone. Tell them; do not retry.
 - Operations that take long return {"job": n, "state": "running"}. Call job(n) until it is done.
 - logs returns next; pass it as since to read only newer lines.
+- For anything that moves (animations, effects, flicker), record: it returns at once, so act while it
+  records, then job(n) gives frames with their times. recording_frames looks closer at a part.
 - An accepted click does not prove an effect. Check with ui_wait, a screenshot or the logs.
 - This server keeps no files: you have the repository. mod_push_url streams whole packs to the phone,
   mod_write changes a few files there.
@@ -57,11 +60,14 @@ class Jobs:
         self._tasks: dict[int, asyncio.Task[Any]] = {}
 
     async def run(self, work: Coroutine[Any, Any, Any]) -> Any:
+        return await self.wait(self.start(work))
+
+    def start(self, work: Coroutine[Any, Any, Any]) -> int:
         number = next(self._numbers)
         self._tasks[number] = asyncio.create_task(work)
         for old in [n for n, task in self._tasks.items() if task.done() and n != number][:-20]:
             del self._tasks[old]
-        return await self.wait(number)
+        return number
 
     async def wait(self, number: int) -> Any:
         task = self._tasks.get(number)
@@ -174,6 +180,32 @@ def create(config: Config, store: Store, nlk: Nlk, pusher: Pusher) -> Server:
         """A picture of the game. max_edge limits the longer side in pixels (320 to 1600)."""
         edge = str(min(max(max_edge, 320), 1600))
         return with_image(await run(["shot", "--max-edge", edge, "--format", "jpg", "--quality", "80"]))
+
+    recorder = Recorder(nlk)
+
+    def with_sheets(result: tuple[dict[str, Any], list[bytes]]) -> list[Any]:
+        about, sheets = result
+        return [json.dumps({"ok": True, "data": about}), *(Image(data=page, format="jpeg") for page in sheets)]
+
+    @tool("read", look)
+    async def record(seconds: float = 10, fps: int = 5, max_edge: int = 640) -> Any:
+        """Record the game (1 to 60 seconds, no sound). Returns a job number as soon as the phone records;
+        use other tools meanwhile, then job(number) returns 12 frames over the whole time, marked with
+        their second, and a recording number for recording_frames. fps 1 to 30; max_edge 320 to 1600.
+        The defaults keep the upload small (about 0.1 MB per 10 seconds) because it uses the phone's data:
+        raise them only for fast motion or small details, and then record briefly. It ends early at 4 MB."""
+        length = await recorder.start(seconds, fps, max_edge)
+
+        async def work() -> list[Any]:
+            return with_sheets(await recorder.finish(length))
+
+        return {"job": server.jobs.start(work()), "state": "recording", "seconds": length}
+
+    @tool("read", look)
+    async def recording_frames(recording: int, start: float = 0, end: float = 0, count: int = 12) -> list[Any]:
+        """Frames of a recording between two seconds (end 0: until its end), to look closer. count 1 to 24;
+        fewer frames are shown larger, one in full size."""
+        return with_sheets(await recorder.frames(recording, start, end, count))
 
     @tool("read", look)
     async def observe() -> str:

@@ -44,6 +44,17 @@ def fnv(content: bytes) -> str:
     return f"{state:016x}"
 
 
+def record(params: dict) -> dict:
+    if (HOME / "old-app").exists():
+        return {"ok": True, "name": "shot-1.png"}
+    if params["video"] == "start":
+        (HOME / "recording.json").write_text(json.dumps(params))
+        return {"ok": True, "video": "started"}
+    size = (HOME / "rec-1.mp4").stat().st_size
+    return {"ok": True, "video": "finished", "name": "rec-1.mp4", "width": 640, "height": 288, "bytes": size,
+            "duration_ms": 2000, "frames": 20, "missed": 0}  # fmt: skip
+
+
 def phone(method: str, params: dict) -> dict:
     root, active = HOME / "phone", HOME / "phone" / "active.json"
     root.mkdir(exist_ok=True)
@@ -60,7 +71,12 @@ def phone(method: str, params: dict) -> dict:
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(content)
         return {}
+    if method == "device.fetch":
+        Path(params["out"]).write_bytes((HOME / params["name"]).read_bytes())
+        return {}
     method, params = params["method"], params["params"]
+    if method == "game.shot":
+        return record(params)
     if method == "sync.manifest":
         packs = []
         for pack in params["packs"]:

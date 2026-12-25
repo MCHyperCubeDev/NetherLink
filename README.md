@@ -179,6 +179,7 @@ Agent ── HTTPS + 令牌 ──> 容器（MCP 服务 + nlk） <── Tailsca
 | **MCP 服务** | Agent 可以启动游戏、看日志和截图、查找和点击控件、模拟触屏和移动。截图直接作为图片返回 |
 | **推送 Mod** | Agent 把文件流式写进手机，只传有变化的部分，容器不保存项目。推送整个 Mod 前先预览改动 |
 | **查 API 文档** | 内置 [MCDK Assistant](https://github.com/GitHub-Zero123/mcdk-assistant) 的资料库，可查网易 ModAPI、事件、枚举、Bedrock Wiki 和 Script API，手机不在线也能用 |
+| **录屏** | Agent 录下几秒到一分钟的游戏画面，手机压缩后传到服务器，再抽成带时间的画面给 AI 看，用来检查动画、特效和闪烁。默认每 10 秒约 0.1 MB |
 | **网页后台** | 用浏览器打开桌面工作台的界面，看日志、截图，配对手机。需要用户名和密码，只在 Tailscale 网络内开放 |
 | **Tailscale** | 手机和服务器不必在同一局域网，连接由 Tailscale 加密。在后台或命令行打开登录链接即可接入 |
 | **两种认证** | Claude 可以用 OAuth 登录（输入后台的用户名和密码），也可以填写固定的 MCP 令牌 |

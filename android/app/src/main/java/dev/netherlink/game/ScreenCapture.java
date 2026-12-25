@@ -34,6 +34,9 @@ final class ScreenCapture {
     static String capture(Activity activity, String paramsJson, String path) {
         try {
             JSONObject params = paramsJson == null || paramsJson.isEmpty() ? new JSONObject() : new JSONObject(paramsJson);
+            if (params.has("video")) {
+                return ScreenRecorder.handle(activity, params, path);
+            }
             // 输出尺寸：scale（相对裁剪后区域的倍数）与 max_edge（长边上限，只缩不放）二选一；都没有时原尺寸
             double scale = params.optDouble("scale", 0);
             int maxEdge = params.optInt("max_edge", 0);
@@ -138,7 +141,7 @@ final class ScreenCapture {
     }
 
     // 窗口或 SurfaceView 二选一；结果回调在单独的线程上，避免主线程繁忙时互相等待
-    private static int copy(Window window, SurfaceView surface, Bitmap frame) throws InterruptedException {
+    static int copy(Window window, SurfaceView surface, Bitmap frame) throws InterruptedException {
         CountDownLatch done = new CountDownLatch(1);
         int[] result = {PixelCopy.ERROR_TIMEOUT};
         PixelCopy.OnPixelCopyFinishedListener listener = code -> {
@@ -177,7 +180,7 @@ final class ScreenCapture {
         return null;
     }
 
-    private static String failure(String code, String message) {
+    static String failure(String code, String message) {
         try {
             return new JSONObject().put("ok", false)
                     .put("error", new JSONObject().put("code", code).put("message", message)).toString();

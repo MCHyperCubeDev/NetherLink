@@ -415,28 +415,35 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
     public int getScreenWidth() {
         int actual = super.getScreenWidth();
         noteAnswer("getScreenWidth", actual);
-        return actual;
+        return windowSize(true, actual);
     }
 
     @Override
     public int getScreenHeight() {
         int actual = super.getScreenHeight();
         noteAnswer("getScreenHeight", actual);
-        return actual;
+        return windowSize(false, actual);
     }
 
     @Override
     public int getDisplayWidth() {
         int actual = super.getDisplayWidth();
         noteAnswer("getDisplayWidth", actual);
-        return actual;
+        return windowSize(true, actual);
     }
 
     @Override
     public int getDisplayHeight() {
         int actual = super.getDisplayHeight();
         noteAnswer("getDisplayHeight", actual);
-        return actual;
+        return windowSize(false, actual);
+    }
+
+    /** dev 版答的是整个手机的尺寸，竖屏桌面上是 1440×3200；小窗启动的游戏改答自己画面的尺寸。 */
+    private int windowSize(boolean width, int actual) {
+        SurfaceView view = fixedOrientation() ? ScreenCapture.findSurface(getWindow().getDecorView()) : null;
+        int size = view == null ? 0 : width ? view.getWidth() : view.getHeight();
+        return size > 0 ? size : actual;
     }
 
     private boolean fixedOrientation() {

@@ -499,6 +499,7 @@ agent 在连上 PC 时上报一次每一项的状态，之后状态变化时再�
 | 执行 Python | `game.exec`（§8） |
 | 重载 | `game.reload`，由 `nlk sync` 根据变更类型自动选择（见下方"重载"） |
 | 截图（已实现） | `game.shot` → agent 经 `IGameClient.capture` 让 `:game` 用 PixelCopy 抓游戏的 SurfaceView（游戏画在窗口下方的 SurfaceView 图层上，抓窗口只得到纯白），按 `region` 在原始分辨率上裁剪、再按 `max_edge` / `scale` 缩放、编码后写到 `nl/outbox`；daemon 再用 `file.fetch` 数据通道取回、核对大小与指纹后写入本机文件，手机上随即删除。不需要录屏授权；1200×540 的 PNG 约 0.1 秒 |
+| 录屏（已实现） | `game.shot` 带 `video: "start"` / `"stop"`：`:game` 用 PixelCopy 按 `fps` 抓缩小后的画面，硬件编码（优先 H.265）成 MP4 写到 `nl/outbox`，到 `max_ms` 或 `max_bytes` 自己停；停止后同样用 `file.fetch` 取回。目前只有 MCP 服务器使用 |
 | 测试（已实现） | `nlk test` 记下日志游标后执行测试代码；同步结果从执行的 stdout 读，异步结果（定时器、事件回调）从日志读，直到 `[NL_TEST] {"done":true}` 或 `--until`。运行时提供 `_netherlink.test(case, ok, **info)` / `_netherlink.test_done(**info)`，写当前的 `sys.stdout`（在 `nlk exec` 的捕获中时绕过捕获），保证进入游戏日志 |
 | 停止 | 请求保存退出 → 观察世界卸载 → 超时后结束 `:game`（参考 mcpywrap 的 exit_evidence） |
 | 崩溃 | `ApplicationExitInfo` 的退出原因和 tombstone 摘要，写入时间线 |

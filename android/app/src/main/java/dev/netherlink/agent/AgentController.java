@@ -659,6 +659,7 @@ final class AgentController {
     /**
      * game.shot {scale?, format?, quality?}：让 :game 抓一帧写到 nl/outbox，返回 {name, width, height, format, bytes}；
      * PC 随后用 file.fetch 通道按 name 取回（取完手机上即删除）。
+     * 带 video 时是录屏：{video: "start", fps?, max_edge?, max_ms?} 开始，{video: "stop"} 结束并返回 name。
      */
     private JSONObject shot(JSONObject params) {
         IGameClient client;
@@ -683,11 +684,13 @@ final class AgentController {
                 }
             }
         }
-        String name = "shot-" + System.currentTimeMillis() + "." + format;
+        boolean video = params.has("video");
+        format = video ? "mp4" : format;
+        String name = (video ? "rec-" : "shot-") + System.currentTimeMillis() + "." + format;
         try {
             JSONObject result = new JSONObject(client.capture(params.toString(), new File(outbox, name).getAbsolutePath()));
             if (result.optBoolean("ok")) {
-                result.put("name", name).put("format", format);
+                result.put("name", result.optString("name", name)).put("format", format); // 录屏的名字在开始时已定
             }
             return result;
         } catch (android.os.RemoteException | JSONException e) {
