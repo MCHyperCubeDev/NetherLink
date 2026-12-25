@@ -3,10 +3,13 @@ package dev.netherlink.game;
 import android.app.Activity;
 import android.app.PictureInPictureParams;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.graphics.Rect;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.DisplayMetrics;
 import android.util.Rational;
 import android.view.SurfaceView;
 
@@ -15,32 +18,48 @@ import android.view.SurfaceView;
  *
  * 系统把画中画里的 Activity 视为"可见但已暂停"，窗口也只有几百像素宽。游戏必须感觉不到这两件事：
  * - NlGameActivity 按 keepsRunning() 不把暂停与失去焦点交给引擎；
- * - 进入前把 SurfaceView 的缓冲区固定为全屏尺寸，由系统缩放显示：引擎的分辨率、界面布局、截图和触控坐标都不变。
+ * - 整个会话都按横屏的全屏尺寸渲染：SurfaceView 的缓冲区、交给引擎的内容区域与 Configuration 三者一致
+ *   （缺一个，引擎就会按小窗的大小只画缓冲区的一角），由系统缩放显示。界面布局、截图和触控坐标因此都不变。
  * 只在主线程使用。
  */
 final class PipMode {
-    private static final long POLL_MS = 50;
-    private static final long LANDSCAPE_WAIT_MS = 3_000;
+    private static final long RETRY_MS = 100;
     private static final long GIVE_UP_MS = 15_000;
     private static final long ENTER_TIMEOUT_MS = 3_000;
-    private static final int MAX_REFUSALS = 3;
     /** 系统允许的最大宽高比是 2.39:1。 */
     private static final float MAX_RATIO = 2.39f;
+
+    /** 渲染尺寸与对应的配置；只在 wanted() 时使用。 */
+    final int width;
+    final int height;
+    final Configuration configuration;
 
     private final Activity activity;
     private final boolean wanted;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Runnable poll = this::tryEnter;
+    private final Runnable enterFirst = this::enterFirst;
     private final Runnable enterTimeout = this::enterTimedOut;
     private boolean started; // 已经进入过；之后用户展开时保持全屏，离开时再回到画中画
     private boolean failed;
     private boolean entering;
     private long waitingSince;
-    private int refusals;
 
+    @SuppressWarnings("deprecation") // 需要整个屏幕的尺寸，而不是当前窗口的
     PipMode(Activity activity, boolean wanted) {
         this.activity = activity;
         this.wanted = wanted;
+        DisplayMetrics display = new DisplayMetrics();
+        activity.getWindowManager().getDefaultDisplay().getRealMetrics(display);
+        width = Math.max(display.widthPixels, display.heightPixels);
+        height = Math.min(display.widthPixels, display.heightPixels);
+        configuration = new Configuration(activity.getResources().getConfiguration());
+        configuration.orientation = Configuration.ORIENTATION_LANDSCAPE;
+        configuration.screenWidthDp = Math.round(width / display.density);
+        configuration.screenHeightDp = Math.round(height / display.density);
+    }
+
+    boolean wanted() {
+        return wanted;
     }
 
     /** 正在或即将处于画中画：引擎继续运行。 */
@@ -48,103 +67,84 @@ final class PipMode {
         return entering || activity.isInPictureInPictureMode();
     }
 
+    void keepSize() {
+        SurfaceView surface = activity.getWindow() == null ? null
+                : ScreenCapture.findSurface(activity.getWindow().getDecorView());
+        if (!wanted || surface == null) {
+            return;
+        }
+        Rect frame = surface.getHolder().getSurfaceFrame();
+        if (frame.width() != width || frame.height() != height) {
+            surface.getHolder().setFixedSize(width, height);
+        }
+    }
+
     void onResume() {
         if (wanted && !started && !failed && !keepsRunning()) {
             waitingSince = SystemClock.uptimeMillis();
-            main.removeCallbacks(poll);
-            main.post(poll);
+            main.removeCallbacks(enterFirst);
+            main.post(enterFirst);
         }
     }
 
     void onStop() {
-        main.removeCallbacks(poll);
+        main.removeCallbacks(enterFirst);
         main.removeCallbacks(enterTimeout);
         entering = false;
     }
 
     /** 用户从全屏回到桌面或切换应用。 */
     void onUserLeave() {
-        if (wanted && !keepsRunning()) { // 还没来得及进入时用户就离开，也在这里进入
-            enter();
+        if (wanted && !keepsRunning() && !enter()) {
+            Bootstrap.record("pip_refused");
         }
     }
 
     void onChanged(boolean active) {
         main.removeCallbacks(enterTimeout);
         entering = false;
-        SurfaceView surface = surface();
-        if (active) {
-            started = true;
-        } else if (surface != null) {
-            surface.getHolder().setSizeFromLayout();
-        }
+        started |= active;
+        keepSize();
         Bootstrap.record(active ? "pip_entered" : "pip_exited");
     }
 
-    // 等窗口取得焦点并转为横屏：此时 SurfaceView 的大小就是全屏尺寸
-    private void tryEnter() {
-        if (activity.isFinishing() || activity.isDestroyed() || keepsRunning()) {
+    // 启动动画期间系统可能暂时拒绝，过一会儿再试
+    private void enterFirst() {
+        if (activity.isFinishing() || activity.isDestroyed() || keepsRunning() || enter()) {
             return;
         }
-        long waited = SystemClock.uptimeMillis() - waitingSince;
-        SurfaceView surface = surface();
-        boolean ready = activity.hasWindowFocus() && surface != null && surface.getWidth() > 0 && surface.getHeight() > 0
-                && (surface.getWidth() > surface.getHeight() || waited > LANDSCAPE_WAIT_MS);
-        if (ready && enter()) {
-            return;
-        }
-        if (refusals >= MAX_REFUSALS || waited > GIVE_UP_MS) {
+        if (SystemClock.uptimeMillis() - waitingSince > GIVE_UP_MS) {
             failed = true;
-            Bootstrap.record("pip_failed", Bootstrap.detail("refusals", refusals, "surface", surface != null, "supported",
+            Bootstrap.record("pip_failed", Bootstrap.detail("supported",
                     activity.getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)));
             return;
         }
-        main.postDelayed(poll, ready ? 500 : POLL_MS);
+        main.postDelayed(enterFirst, RETRY_MS);
     }
 
     private boolean enter() {
-        SurfaceView surface = surface();
-        if (surface == null || surface.getWidth() <= 0 || surface.getHeight() <= 0) {
-            return false;
-        }
-        int width = Math.max(surface.getWidth(), surface.getHeight());
-        int height = Math.min(surface.getWidth(), surface.getHeight());
+        keepSize();
         PictureInPictureParams.Builder params = new PictureInPictureParams.Builder()
                 .setAspectRatio(width <= height * MAX_RATIO ? new Rational(width, height) : new Rational(239, 100));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             params.setSeamlessResizeEnabled(true);
         }
-        surface.getHolder().setFixedSize(width, height);
         entering = true; // 系统可能在 enterPictureInPictureMode 返回前就调用 onPause
-        boolean accepted;
         try {
-            accepted = activity.enterPictureInPictureMode(params.build());
+            entering = activity.enterPictureInPictureMode(params.build());
         } catch (RuntimeException error) { // 设备不支持，或 Activity 已不在前台
-            Bootstrap.record("pip_refused", Bootstrap.error(error));
-            accepted = false;
-        }
-        if (accepted) {
-            main.postDelayed(enterTimeout, ENTER_TIMEOUT_MS);
-        } else {
-            refusals++;
             entering = false;
-            surface.getHolder().setSizeFromLayout();
         }
-        return accepted;
+        if (entering) {
+            main.postDelayed(enterTimeout, ENTER_TIMEOUT_MS);
+        }
+        return entering;
     }
 
     private void enterTimedOut() {
         if (entering && !activity.isInPictureInPictureMode()) {
             entering = false;
-            SurfaceView surface = surface();
-            if (surface != null) {
-                surface.getHolder().setSizeFromLayout();
-            }
             Bootstrap.record("pip_failed", Bootstrap.detail("reason", "timeout"));
         }
-    }
-
-    private SurfaceView surface() {
-        return activity.getWindow() == null ? null : ScreenCapture.findSurface(activity.getWindow().getDecorView());
     }
 }

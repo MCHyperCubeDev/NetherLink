@@ -108,6 +108,7 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity {
             throw error;
         }
         Bootstrap.record("on_create_exit", Bootstrap.detail("finishing", isFinishing()));
+        pip.keepSize();
         try {
             String worldId = getIntent().getStringExtra(GameContract.EXTRA_WORLD_ID);
             String worldName = getIntent().getStringExtra(GameContract.EXTRA_WORLD_NAME);
@@ -237,6 +238,21 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity {
         if (focused || pip == null || !pip.keepsRunning()) {
             focusEngine(focused);
         }
+    }
+
+    /** 小窗里窗口变小，但缓冲区仍是全屏尺寸：引擎的视口必须与缓冲区一致，否则只画左下角一块。 */
+    @Override
+    protected void onContentRectChangedNative(long handle, int x, int y, int width, int height) {
+        if (pip != null && pip.wanted()) {
+            super.onContentRectChangedNative(handle, 0, 0, pip.width, pip.height);
+        } else {
+            super.onContentRectChangedNative(handle, x, y, width, height);
+        }
+    }
+
+    @Override
+    protected void onConfigurationChangedNative(long handle, Configuration configuration) {
+        super.onConfigurationChangedNative(handle, pip != null && pip.wanted() ? pip.configuration : configuration);
     }
 
     @Override
