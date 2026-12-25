@@ -17,6 +17,19 @@ public class MainActivity extends android.app.Activity {
         throw new UnsupportedOperationException("compile-only");
     }
 
+    // 继承自 GameActivity：把窗口的变化通知引擎
+    protected void onContentRectChangedNative(long handle, int x, int y, int width, int height) {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
+    protected void onConfigurationChangedNative(long handle, android.content.res.Configuration configuration) {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
+    protected void onSurfaceChangedNative(long handle, android.view.Surface surface, int format, int width, int height) {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
     /** native 层每帧回调。 */
     public void tick() {
         throw new UnsupportedOperationException("compile-only");

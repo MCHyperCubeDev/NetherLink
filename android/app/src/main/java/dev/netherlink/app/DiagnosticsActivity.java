@@ -258,7 +258,7 @@ public final class DiagnosticsActivity extends NlActivity implements AgentClient
     /** 时间线中不展示的技术细节（完整记录仍在 agent 的状态与会话目录中）。 */
     private static final java.util.Set<String> HIDDEN_STAGES = new java.util.HashSet<>(java.util.Arrays.asList(
             "agent_attached", "agent_reattached", "on_start", "on_stop", "on_create_enter", "on_create_exit",
-            "surface", "native_query", "attach_base_context", "resources_attached", "offline_launcher_ready", "on_destroy"));
+            "surface", "engine_size", "native_query", "attach_base_context", "resources_attached", "offline_launcher_ready", "on_destroy"));
 
     private void copyState() {
         if (state == null) {

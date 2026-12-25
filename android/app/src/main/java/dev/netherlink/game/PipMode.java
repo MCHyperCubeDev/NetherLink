@@ -38,9 +38,10 @@ final class PipMode {
 
         void resume();
 
-        /** 让引擎重新读取窗口尺寸。 */
+        /** 把窗口当前的尺寸重新告诉引擎。 */
         void refresh();
     }
+
     /** 系统允许的最大宽高比是 2.39:1。 */
     private static final float MAX_RATIO = 2.39f;
 
@@ -57,6 +58,7 @@ final class PipMode {
     private long waitingSince;
     private boolean suspended; // 离开全屏时暂停了引擎，等小窗稳定后恢复
     private int generation;
+    private String refusal;
 
     PipMode(Activity activity, boolean wanted, Engine engine) {
         this.activity = activity;
@@ -96,7 +98,7 @@ final class PipMode {
         engine.suspend();
         suspended = enter();
         if (!suspended) { // 引擎保持暂停：游戏正在退到后台
-            Bootstrap.record("pip_refused");
+            Bootstrap.record("pip_refused", Bootstrap.detail("reason", refusal));
         }
     }
 
@@ -129,6 +131,11 @@ final class PipMode {
         }
         suspended = false;
         engine.resume();
+        main.postDelayed(() -> { // 引擎恢复后才处理积压的窗口事件，之后再确认一次尺寸
+            if (current == generation) {
+                engine.refresh();
+            }
+        }, 300);
         Bootstrap.record("pip_resumed", Bootstrap.detail("checks", checks));
         repair.check();
     }
@@ -158,11 +165,13 @@ final class PipMode {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             params.setSeamlessResizeEnabled(true);
         }
+        refusal = "returned false";
         entering = true; // 系统可能在 enterPictureInPictureMode 返回前就调用 onPause
         try {
             entering = activity.enterPictureInPictureMode(params.build());
         } catch (RuntimeException error) { // 设备不支持，或 Activity 已不在前台
             entering = false;
+            refusal = String.valueOf(error);
         }
         if (entering) {
             main.postDelayed(enterTimeout, ENTER_TIMEOUT_MS);

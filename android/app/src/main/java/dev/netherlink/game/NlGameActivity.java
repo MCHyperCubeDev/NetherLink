@@ -11,6 +11,8 @@ import android.content.res.loader.ResourcesProvider;
 import android.os.Bundle;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.view.Surface;
+import android.view.SurfaceView;
 import android.view.Window;
 import android.view.WindowManager;
 
@@ -48,6 +50,9 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
     private boolean engineResumed;
     private boolean engineFocused;
     private Configuration windowConfiguration;
+    private long nativeHandle; // GameActivity 的 native 对象，取自它自己的回调
+    private int surfaceFormat;
+    private int sizeNotes;
     private final Set<String> nativeQueries = ConcurrentHashMap.newKeySet();
 
     /** 由 GameComponentFactory 在构造实例前通过反射调用。 */
@@ -251,7 +256,6 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
 
     @Override
     public void resume() {
-        refresh();
         if (!engineResumed) {
             super.onResume();
             engineResumed = true;
@@ -259,12 +263,54 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
         if (!engineFocused) {
             focusEngine(true);
         }
+        refresh();
     }
 
     @Override
     public void refresh() {
+        SurfaceView view = ScreenCapture.findSurface(getWindow().getDecorView());
+        if (nativeHandle == 0 || view == null || !view.getHolder().getSurface().isValid()) {
+            return;
+        }
+        int width = view.getWidth();
+        int height = view.getHeight();
         if (windowConfiguration != null) {
-            super.onConfigurationChanged(new Configuration(windowConfiguration));
+            super.onConfigurationChangedNative(nativeHandle, new Configuration(windowConfiguration));
+        }
+        super.onSurfaceChangedNative(nativeHandle, view.getHolder().getSurface(), surfaceFormat, width, height);
+        // 引擎可能忽略与上次相同的区域，所以先给一个不同的
+        super.onContentRectChangedNative(nativeHandle, 0, 0, width - 2, height);
+        super.onContentRectChangedNative(nativeHandle, 0, 0, width, height);
+        noteSize("resent", width + "x" + height);
+    }
+
+    // 引擎由这三项得知窗口尺寸。记下每次变化：切换小窗后引擎仍用旧尺寸时，据此查明它信了哪一项。
+    @Override
+    protected void onContentRectChangedNative(long handle, int x, int y, int width, int height) {
+        nativeHandle = handle;
+        noteSize("rect", x + "," + y + " " + width + "x" + height);
+        super.onContentRectChangedNative(handle, x, y, width, height);
+    }
+
+    @Override
+    protected void onSurfaceChangedNative(long handle, Surface surface, int format, int width, int height) {
+        nativeHandle = handle;
+        surfaceFormat = format;
+        noteSize("surface", width + "x" + height);
+        super.onSurfaceChangedNative(handle, surface, format, width, height);
+    }
+
+    @Override
+    protected void onConfigurationChangedNative(long handle, Configuration configuration) {
+        nativeHandle = handle;
+        noteSize("config", configuration.screenWidthDp + "x" + configuration.screenHeightDp + "dp "
+                + (configuration.orientation == Configuration.ORIENTATION_PORTRAIT ? "portrait" : "landscape"));
+        super.onConfigurationChangedNative(handle, configuration);
+    }
+
+    private void noteSize(String source, String size) {
+        if (sizeNotes++ < 40) {
+            Bootstrap.record("engine_size", Bootstrap.detail(source, size));
         }
     }
 
