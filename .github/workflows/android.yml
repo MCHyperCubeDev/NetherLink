@@ -3,11 +3,17 @@
 #   ANDROID_KEYSTORE_BASE64    the keystore file, base64
 #   ANDROID_KEYSTORE_PASSWORD  password of the store and of its key "netherlink"
 # Without them it gets a debug key that changes with every build: good for one test install only.
-# A tag apk-v* also publishes the APK as a prerelease with android/RELEASE_NOTES.md; that needs the secrets.
+# Run it by hand with a version, or push a tag apk-v<version>, to also publish the APK as a prerelease with
+# android/RELEASE_NOTES.md. Publishing needs the secrets.
 name: Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Publish as a release with this version, such as 0.1.2-pip.2 (empty = only build)
+        type: string
+        default: ""
   push:
     branches: ["**"]
     tags: ["apk-v*"]
@@ -26,6 +32,9 @@ on:
 permissions:
   contents: read
 
+env:
+  VERSION: ${{ inputs.version || (github.ref_type == 'tag' && github.ref_name) || '' }}
+
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
@@ -35,6 +44,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      - name: Check the version
+        run: |
+          version=${VERSION#apk-v}
+          if [ -n "$version" ] && ! [[ $version =~ ^[0-9]+(\.[0-9]+)+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Not a version: use numbers like 0.1.2 or 0.1.2-pip.2"
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -60,7 +76,7 @@ jobs:
             printf %s "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
             export NETHERLINK_KEYSTORE="$RUNNER_TEMP/release.jks" NETHERLINK_KEY_ALIAS=netherlink
             export NETHERLINK_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" NETHERLINK_KEY_PASSWORD="$KEYSTORE_PASSWORD"
-          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+          elif [ -n "$VERSION" ]; then
             echo "::error::Not released: set ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD first."
             exit 1
           else
@@ -75,7 +91,7 @@ jobs:
           "$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk" | grep supportsPictureInPicture
           unzip -l "$apk" | grep -E 'lib/arm64-v8a/|classes'
           name=${GITHUB_SHA::8}
-          if [ "$GITHUB_REF_TYPE" = tag ]; then name=${GITHUB_REF_NAME#apk-v}; fi
+          if [ -n "$VERSION" ]; then name=${VERSION#apk-v}; fi
           mkdir dist && cp "$apk" "dist/NetherLink-$name.apk"
       - uses: actions/upload-artifact@v7
         with:
@@ -87,7 +103,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/release.jks"
 
   release:
-    if: github.ref_type == 'tag'
+    if: inputs.version != '' && github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     needs: apk
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -106,5 +122,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && sha256sum -- *.apk > SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --prerelease \
-            --title "NetherLink APK ${GITHUB_REF_NAME#apk-v}" --notes-file android/RELEASE_NOTES.md
+          version=${VERSION#apk-v}
+          gh release create "apk-v$version" dist/* --target "$GITHUB_SHA" --prerelease \
+            --title "NetherLink APK $version" --notes-file android/RELEASE_NOTES.md
