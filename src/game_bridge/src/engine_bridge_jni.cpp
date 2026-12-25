@@ -47,6 +47,24 @@ Java_dev_netherlink_game_EngineBridge_nativeInitialize(JNIEnv* env, jclass, jstr
     __android_log_print(ANDROID_LOG_INFO, kTag, "engine Python bridge resolved from %s", pathCopy.c_str());
 }
 
+// 非虚调用 android.app.Activity 的无参生命周期方法，不经过子类的重写
+extern "C" JNIEXPORT void JNICALL
+Java_dev_netherlink_game_EngineBridge_nativeActivityOnly(JNIEnv* env, jclass, jobject activity, jstring method) {
+    jclass base = env->FindClass("android/app/Activity");
+    if (base == nullptr) {
+        return;
+    }
+    const char* name = env->GetStringUTFChars(method, nullptr);
+    if (name == nullptr) {
+        return;
+    }
+    jmethodID id = env->GetMethodID(base, name, "()V");
+    env->ReleaseStringUTFChars(method, name);
+    if (id != nullptr) {
+        env->CallNonvirtualVoidMethod(activity, base, id);
+    }
+}
+
 extern "C" JNIEXPORT void JNICALL Java_dev_netherlink_game_EngineBridge_nativeJsCall(
     JNIEnv* env, jclass, jobject activity, jstring message, jobject callback) {
     JsCallFn call = gJsCall.load();

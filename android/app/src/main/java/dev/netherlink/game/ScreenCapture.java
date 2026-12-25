@@ -2,6 +2,7 @@ package dev.netherlink.game;
 
 import android.app.Activity;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.view.PixelCopy;
@@ -71,7 +72,8 @@ final class ScreenCapture {
             Bitmap frame;
             int copied;
             if (surface != null && surface.getWidth() > 0 && surface.getHeight() > 0) {
-                frame = Bitmap.createBitmap(surface.getWidth(), surface.getHeight(), Bitmap.Config.ARGB_8888);
+                Rect size = surface.getHolder().getSurfaceFrame(); // 画中画里视图很小，缓冲区仍是全屏尺寸
+                frame = Bitmap.createBitmap(size.width(), size.height(), Bitmap.Config.ARGB_8888);
                 copied = copy(null, surface, frame);
             } else {
                 frame = Bitmap.createBitmap(decor.getWidth(), decor.getHeight(), Bitmap.Config.ARGB_8888);

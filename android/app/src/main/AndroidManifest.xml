@@ -100,6 +100,7 @@
             android:process=":game"
             android:resizeableActivity="true"
             android:screenOrientation="sensorLandscape"
+            android:supportsPictureInPicture="true"
             android:taskAffinity="${applicationId}.game"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
             <meta-data

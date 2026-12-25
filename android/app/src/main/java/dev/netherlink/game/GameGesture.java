@@ -1,6 +1,7 @@
 package dev.netherlink.game;
 
 import android.app.Activity;
+import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -71,6 +72,7 @@ final class GameGesture {
         final MotionEvent.PointerCoords[] coords;
         final float[][] tracks;
         final int[] origin = new int[2];
+        View direct; // 画中画：直接交给游戏画面，origin 为 0
         int width, height, pressed;
         long downTime;
         float progress;
@@ -107,7 +109,8 @@ final class GameGesture {
         @Override public void run() {
             if (done.getCount() == 0) return;
             if (expired || id.equals(cancelledId) || System.currentTimeMillis() >= deadline
-                    || activity.isFinishing() || activity.isDestroyed() || !activity.hasWindowFocus()) {
+                    || activity.isFinishing() || activity.isDestroyed()
+                    || !(activity.hasWindowFocus() || activity.isInPictureInPictureMode())) {
                 finish("Game lost focus or gesture expired");
                 return;
             }
@@ -120,13 +123,16 @@ final class GameGesture {
                     }
                     SurfaceView surface = ScreenCapture.findSurface(decor);
                     View target = surface == null ? decor : surface;
-                    width = target.getWidth();
-                    height = target.getHeight();
+                    // 引擎按缓冲区尺寸理解坐标；画中画里它大于视图（见 PipMode），全屏时两者相同
+                    Rect size = surface == null ? null : surface.getHolder().getSurfaceFrame();
+                    width = size == null ? target.getWidth() : size.width();
+                    height = size == null ? target.getHeight() : size.height();
                     if (width <= 0 || height <= 0) {
                         finish("Game surface not ready");
                         return;
                     }
-                    target.getLocationInWindow(origin);
+                    direct = activity.isInPictureInPictureMode() ? surface : null;
+                    if (direct == null) target.getLocationInWindow(origin);
                     active = this;
                     downTime = SystemClock.uptimeMillis();
                     pressed = 1;
@@ -167,7 +173,9 @@ final class GameGesture {
             MotionEvent event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, pressed,
                     pointers, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0);
             try {
-                return activity.dispatchTouchEvent(event);
+                // 画中画的窗口小于坐标范围，按窗口分发会落在所有控件之外：沿用同样的顺序，只跳过位置判断
+                return direct == null ? activity.dispatchTouchEvent(event)
+                        : direct.dispatchTouchEvent(event) || activity.onTouchEvent(event);
             } finally {
                 event.recycle();
             }

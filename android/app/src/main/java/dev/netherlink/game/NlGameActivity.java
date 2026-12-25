@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.res.Configuration;
 import android.content.res.loader.ResourcesLoader;
 import android.content.res.loader.ResourcesProvider;
 import android.os.Bundle;
@@ -18,7 +19,8 @@ import java.io.IOException;
  * 2. getClassLoader 返回游戏类加载器；
  * 3. 跳过网易 SDK 初始化与登录（unisdkInit），改为引擎就绪后经 Python 桥离线进世界（OfflineLauncher）；
  * 4. 不注册 dev 版的移动网络提醒（见 registerReceiver）；
- * 5. 记录生命周期证据。
+ * 5. 后台启动时以画中画运行，期间不让引擎暂停（见 PipMode）；
+ * 6. 记录生命周期证据。
  * 除 unisdkInit 外，不改写任何 native 回调的行为（setRuntimeMsg、tick 只观察后交还父类）。
  *
  * 本类只在游戏类加载器中使用；编译时依赖 engine-contract 中的空声明。
@@ -35,6 +37,10 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity {
     private OfflineLauncher launcher;
     private AgentLink agentLink;
     private BroadcastReceiver suppressedReceiver;
+    private PipMode pip;
+    /** 引擎所知的状态；画中画期间与系统给 Activity 的状态不同。 */
+    private boolean engineResumed;
+    private boolean engineFocused;
 
     /** 由 GameComponentFactory 在构造实例前通过反射调用。 */
     public static void configure(String apk, String[] splits, String libDir, String session) {
@@ -94,6 +100,7 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity {
             // GameActivity 继承 AppCompatActivity，必须在 super.onCreate 之前换成 dev 版声明的 AppCompat 主题
             setTheme(theme);
         }
+        pip = new PipMode(this, getIntent().getBooleanExtra(GameContract.EXTRA_PICTURE_IN_PICTURE, false));
         try {
             super.onCreate(state);
         } catch (RuntimeException | Error error) {
@@ -193,18 +200,68 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity {
     @Override
     protected void onResume() {
         Bootstrap.record("on_resume");
-        super.onResume();
+        if (engineResumed) {
+            EngineBridge.frameworkResume(this); // 从画中画展开：引擎一直在运行
+        } else {
+            super.onResume();
+            engineResumed = true;
+        }
+        pip.onResume();
     }
 
     @Override
     protected void onPause() {
+        if (engineResumed && pip.keepsRunning()) {
+            EngineBridge.frameworkPause(this);
+            if (!engineFocused) { // 熄屏再亮屏后直接回到画中画：窗口不会再得到焦点
+                focusEngine(true);
+            }
+            return;
+        }
+        pauseEngine();
+    }
+
+    private void pauseEngine() {
         Bootstrap.record("on_pause");
+        engineResumed = false;
         super.onPause();
+    }
+
+    private void focusEngine(boolean focused) {
+        engineFocused = focused;
+        super.onWindowFocusChanged(focused);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused) {
+        if (focused || pip == null || !pip.keepsRunning()) {
+            focusEngine(focused);
+        }
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        pip.onUserLeave();
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean active, Configuration configuration) {
+        super.onPictureInPictureModeChanged(active, configuration);
+        pip.onChanged(active);
     }
 
     @Override
     protected void onStop() {
         Bootstrap.record("on_stop");
+        pip.onStop();
+        // 画中画被关闭或熄屏：补上之前没有告诉引擎的失去焦点与暂停
+        if (engineFocused) {
+            focusEngine(false);
+        }
+        if (engineResumed) {
+            pauseEngine();
+        }
         super.onStop();
     }
 

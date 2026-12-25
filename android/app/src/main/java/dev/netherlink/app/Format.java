@@ -131,6 +131,10 @@ final class Format {
             case "on_create_enter": return "创建界面";
             case "on_resume": return "回到前台";
             case "on_pause": return "离开前台";
+            case "pip_entered": return "进入画中画";
+            case "pip_exited": return "离开画中画";
+            case "pip_refused": return "系统拒绝画中画";
+            case "pip_failed": return "没能进入画中画，保持全屏";
             default: return stage;
         }
     }

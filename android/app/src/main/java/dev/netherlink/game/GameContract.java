@@ -28,6 +28,8 @@ public final class GameContract {
     /** 游戏内运行时（_netherlink）连接的本机回环端口与会话令牌；端口为 0 表示不安装。M1 起由 agent 提供。 */
     public static final String EXTRA_RUNTIME_PORT = "dev.netherlink.extra.RUNTIME_PORT";
     public static final String EXTRA_RUNTIME_TOKEN = "dev.netherlink.extra.RUNTIME_TOKEN";
+    /** 后台启动：显示后立即转为画中画（见 PipMode）。 */
+    public static final String EXTRA_PICTURE_IN_PICTURE = "dev.netherlink.extra.PICTURE_IN_PICTURE";
     /** Bundle<String,String>：在加载 libminecraftpe.so 之前通过 Os.setenv 写入进程环境。 */
     public static final String EXTRA_ENV = "dev.netherlink.extra.ENV";
 

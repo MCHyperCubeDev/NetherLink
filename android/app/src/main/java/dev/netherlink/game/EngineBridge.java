@@ -29,6 +29,20 @@ final class EngineBridge {
         nativeJsCall(activity, message, callback);
     }
 
+    /**
+     * 只执行平台 Activity 自己的 onPause / onResume，跳过 dev 版各级父类的重写，引擎因此不知道暂停。
+     * Java 的 super 只能调用直接父类，所以经 JNI 的非虚调用完成。
+     */
+    static void frameworkPause(Activity activity) {
+        nativeActivityOnly(activity, "onPause");
+    }
+
+    static void frameworkResume(Activity activity) {
+        nativeActivityOnly(activity, "onResume");
+    }
+
+    private static native void nativeActivityOnly(Activity activity, String method);
+
     private static native void nativeInitialize(String enginePath);
 
     private static native void nativeJsCall(Object activity, String message, Object callback);

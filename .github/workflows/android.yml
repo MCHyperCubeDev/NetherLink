@@ -1,0 +1,80 @@
+# Builds the phone app. With the repository secrets below it is signed with the owner's own key,
+# so every build can be installed over the previous one:
+#   ANDROID_KEYSTORE_BASE64    the keystore file, base64
+#   ANDROID_KEYSTORE_PASSWORD  password of the store and of its key "netherlink"
+# Without them it gets a debug key that changes with every build: good for one test install only.
+name: Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+    paths:
+      - "android/**"
+      - "CMakeLists.txt"
+      - "cmake/**"
+      - "third_party/zstd/**"
+      - "src/common/**"
+      - "src/agent/**"
+      - "src/game_bridge/**"
+      - "src/link/**"
+      - "src/proto/**"
+      - ".github/workflows/android.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Fetch the submodule the app needs
+        run: git submodule update --init --recursive --depth 1 external/MCDevLink
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Install the NDK and CMake
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdk" --licenses > /dev/null
+          "$sdk" "platforms;android-35" "ndk;27.3.13750724" "cmake;3.31.6" > /dev/null
+      - name: Build
+        working-directory: android
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf %s "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            export NETHERLINK_KEYSTORE="$RUNNER_TEMP/release.jks" NETHERLINK_KEY_ALIAS=netherlink
+            export NETHERLINK_KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" NETHERLINK_KEY_PASSWORD="$KEYSTORE_PASSWORD"
+          else
+            echo "::warning::No signing key is configured: this APK cannot be updated by later builds."
+          fi
+          sh ./gradlew --no-daemon assembleRelease
+      - name: Check the package
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "$apk"
+          "$tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk" | grep supportsPictureInPicture
+          unzip -l "$apk" | grep -E 'lib/arm64-v8a/|classes'
+          mkdir dist && cp "$apk" "dist/NetherLink-${GITHUB_SHA::8}.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: NetherLink-apk
+          path: dist/*.apk
+          if-no-files-found: error
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
