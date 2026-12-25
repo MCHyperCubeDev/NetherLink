@@ -5,13 +5,19 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.content.res.loader.ResourcesLoader;
 import android.content.res.loader.ResourcesProvider;
 import android.os.Bundle;
+import android.os.Looper;
 import android.os.ParcelFileDescriptor;
+import android.view.Window;
+import android.view.WindowManager;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 继承 dev 版 MainActivity 的薄子类，只做这些事：
@@ -25,7 +31,7 @@ import java.io.IOException;
  *
  * 本类只在游戏类加载器中使用；编译时依赖 engine-contract 中的空声明。
  */
-public class NlGameActivity extends com.mojang.minecraftpe.MainActivity {
+public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implements PipMode.Engine {
     private static String runtimeApk;
     private static String[] runtimeSplits = new String[0];
     private static String runtimeLibDir;
@@ -41,6 +47,8 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity {
     /** 引擎所知的状态；画中画期间与系统给 Activity 的状态不同。 */
     private boolean engineResumed;
     private boolean engineFocused;
+    private Configuration windowConfiguration;
+    private final Set<String> nativeQueries = ConcurrentHashMap.newKeySet();
 
     /** 由 GameComponentFactory 在构造实例前通过反射调用。 */
     public static void configure(String apk, String[] splits, String libDir, String session) {
@@ -100,8 +108,7 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity {
             // GameActivity 继承 AppCompatActivity，必须在 super.onCreate 之前换成 dev 版声明的 AppCompat 主题
             setTheme(theme);
         }
-        pip = new PipMode(this, getIntent().getBooleanExtra(GameContract.EXTRA_PICTURE_IN_PICTURE, false),
-                new BlankRepair(this, this::restartEngine));
+        pip = new PipMode(this, getIntent().getBooleanExtra(GameContract.EXTRA_PICTURE_IN_PICTURE, false), this);
         try {
             super.onCreate(state);
         } catch (RuntimeException | Error error) {
@@ -212,7 +219,11 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity {
 
     @Override
     protected void onPause() {
-        if (engineResumed && pip.keepsRunning()) {
+        if (!engineResumed) { // 离开全屏前已经暂停，见 suspend
+            EngineBridge.frameworkPause(this);
+            return;
+        }
+        if (pip.keepsRunning()) {
             EngineBridge.frameworkPause(this);
             if (!engineFocused) { // 熄屏再亮屏后直接回到画中画：窗口不会再得到焦点
                 focusEngine(true);
@@ -228,12 +239,75 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity {
         super.onPause();
     }
 
-    /** 画中画里引擎停止绘制时的最后手段，见 BlankRepair。 */
-    private void restartEngine() {
+    @Override
+    public void suspend() {
+        if (engineFocused) {
+            focusEngine(false);
+        }
         if (engineResumed) {
             pauseEngine();
+        }
+    }
+
+    @Override
+    public void resume() {
+        refresh();
+        if (!engineResumed) {
             super.onResume();
             engineResumed = true;
+        }
+        if (!engineFocused) {
+            focusEngine(true);
+        }
+    }
+
+    @Override
+    public void refresh() {
+        if (windowConfiguration != null) {
+            super.onConfigurationChanged(new Configuration(windowConfiguration));
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration configuration) {
+        windowConfiguration = configuration;
+        super.onConfigurationChanged(configuration);
+    }
+
+    @Override
+    public WindowManager getWindowManager() {
+        noteNativeQuery("getWindowManager");
+        return super.getWindowManager();
+    }
+
+    @Override
+    public Object getSystemService(String name) {
+        noteNativeQuery("getSystemService " + name);
+        return super.getSystemService(name);
+    }
+
+    @Override
+    public Resources getResources() {
+        noteNativeQuery("getResources");
+        return super.getResources();
+    }
+
+    @Override
+    public Window getWindow() {
+        noteNativeQuery("getWindow");
+        return super.getWindow();
+    }
+
+    /** 记下引擎线程经哪些方法查询窗口（每个一次），用于查明它从哪里得到渲染尺寸。 */
+    private void noteNativeQuery(String what) {
+        if (nativeQueries == null || nativeQueries.size() >= 12 || nativeQueries.contains(what)
+                || Looper.myLooper() == Looper.getMainLooper()) {
+            return;
+        }
+        StackTraceElement[] stack = new Throwable().getStackTrace(); // [0] 本方法，[1] 被重写的方法，[2] 调用者
+        if ((stack.length == 2 || stack[2].getClassName().startsWith("com.mojang")) && nativeQueries.add(what)) {
+            Bootstrap.record("native_query", Bootstrap.detail("what", what,
+                    "caller", stack.length == 2 ? "native" : stack[2].getMethodName()));
         }
     }
 
@@ -258,6 +332,7 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity {
     @Override
     public void onPictureInPictureModeChanged(boolean active, Configuration configuration) {
         super.onPictureInPictureModeChanged(active, configuration);
+        windowConfiguration = configuration;
         pip.onChanged(active);
     }
 

@@ -13,31 +13,31 @@ import android.view.ViewGroup;
 
 /**
  * 小窗与全屏互相切换后，引擎可能只清屏而不再画世界和界面（实测画面只剩天空色，游戏仍在运行，且不会自行恢复）。
- * 切换后检查画面，确实是纯色时依次尝试让引擎重建画面，由轻到重，有效就停。每一步的结果写进会话记录。
+ * 切换后检查画面，确实是纯色时依次尝试让引擎重建画面，有效就停
+ * （只改变视图大小、只重建图层、只暂停再恢复，实测都无效）。每一步的结果写进会话记录。
  * 只在主线程使用。
  */
 final class BlankRepair {
     /** 切换动画结束、引擎按新尺寸画出几帧之后再看。 */
     private static final long SETTLE_MS = 800;
     private static final long CONFIRM_MS = 500;
-    private static final long REDO_MS = 150;
+    private static final long REDO_MS = 200;
     private static final int SAMPLE_WIDTH = 64;
     private static final int SAMPLE_HEIGHT = 32;
     private static final int TOLERANCE = 6;
-    private static final String[] STEPS = {"resize", "surface", "pause"};
+    private static final String[] STEPS = {"config", "background"};
 
     private final Activity activity;
-    private final Runnable restartEngine;
+    private final PipMode.Engine engine;
     private final Handler main = new Handler(Looper.getMainLooper());
     private SurfaceView watched;
     private Runnable restore; // 做了一半的步骤：取消时必须还原视图
     private int generation;
     private int events;
 
-    /** restartEngine：让引擎经历一次暂停与恢复。 */
-    BlankRepair(Activity activity, Runnable restartEngine) {
+    BlankRepair(Activity activity, PipMode.Engine engine) {
         this.activity = activity;
-        this.restartEngine = restartEngine;
+        this.engine = engine;
     }
 
     /** 窗口刚切换了大小。 */
@@ -129,7 +129,7 @@ final class BlankRepair {
             return;
         }
         run(next);
-        main.postDelayed(() -> sample(current, next, false), SETTLE_MS);
+        main.postDelayed(() -> sample(current, next, false), SETTLE_MS + 2 * REDO_MS);
     }
 
     private void run(int step) {
@@ -137,33 +137,22 @@ final class BlankRepair {
         if (surface == null) {
             return;
         }
-        switch (STEPS[step]) {
-            case "resize": {
-                ViewGroup.LayoutParams layout = surface.getLayoutParams();
-                int width = layout.width;
-                layout.width = Math.max(2, surface.getWidth() - 2);
-                surface.setLayoutParams(layout);
-                undoLater(() -> {
-                    layout.width = width;
-                    surface.setLayoutParams(layout);
-                });
-                break;
-            }
-            case "surface": // 与切到后台再回来相同：引擎重建窗口图层
-                surface.setVisibility(View.INVISIBLE);
-                undoLater(() -> surface.setVisibility(View.VISIBLE));
-                break;
-            default:
-                restartEngine.run();
+        if (step == 0) {
+            engine.refresh();
+            return;
         }
-    }
-
-    private void undoLater(Runnable undo) {
-        restore = undo;
+        // 完整地经历一次切到后台再回来：先暂停，再销毁并重建图层，最后恢复
+        engine.suspend();
+        surface.setVisibility(View.INVISIBLE);
+        restore = () -> {
+            surface.setVisibility(View.VISIBLE);
+            engine.resume();
+        };
+        main.postDelayed(() -> surface.setVisibility(View.VISIBLE), REDO_MS);
         main.postDelayed(() -> {
             restore = null;
-            undo.run();
-        }, REDO_MS);
+            engine.resume();
+        }, 2 * REDO_MS);
     }
 
     private SurfaceView surface() {
