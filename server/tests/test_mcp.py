@@ -126,3 +126,17 @@ def test_documentation(start, use_tools):
         assert failed and "file not found: missing" in text
 
     use_tools(server, body)
+
+
+def test_world_options_reach_the_phone(start, use_tools):
+    server = start(MCP_ALLOW="read,worlds")
+
+    async def body(client):
+        options = {"id": "hills", "type": "infinite", "seed": "-42", "name": "--山", "difficulty": "hard", "mob_spawn": False}
+        assert data(await client.call_tool("world_create", options))["ok"]
+        assert (await client.call_tool("world_create", {"id": "x", "type": "void"})).is_error
+
+    use_tools(server, body)
+    args = [call["args"] for call in server.calls() if call["args"][0] == "world"]
+    assert len(args) == 1 and args[0][-2:] == ["--", "hills"]
+    assert {"--type=infinite", "--seed=-42", "--name=--山", "--difficulty=hard", "--mob-spawn=false", "--cheats=true"} <= set(args[0])

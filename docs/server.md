@@ -120,7 +120,7 @@ claude mcp add --transport http netherlink https://<主机名>.<tailnet>.ts.net/
 | `control` | 启动、停止、重载、点击和输入 | 开 |
 | `exec` | 在游戏里执行任意 Python、运行测试 | 关 |
 | `sync` | 把 Mod 推送到手机。推送整个 Mod 会**替换**该存档启用的包 | 开 |
-| `worlds` | 新建、删除存档，清空存档数据 | 关 |
+| `worlds` | 新建存档（超平坦、无限或旧版地形，种子、模式、难度和规则），删除存档，清空存档数据 | 关 |
 
 令牌和 OAuth 登录都有这里开放的全部权限。怀疑泄露时立即换令牌，并运行 `nlkctl mcp revoke all`。Agent 看不到配对码，配对只能在后台完成。
 
