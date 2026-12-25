@@ -67,6 +67,10 @@ final class PipMode {
         this.repair = new BlankRepair(activity, engine);
     }
 
+    boolean wanted() {
+        return wanted;
+    }
+
     /** 正在或即将处于画中画：引擎继续运行。 */
     boolean keepsRunning() {
         return entering || activity.isInPictureInPictureMode();

@@ -30,6 +30,49 @@ public class MainActivity extends android.app.Activity {
         throw new UnsupportedOperationException("compile-only");
     }
 
+    // 屏幕方向与尺寸，由 native 层或 dev 版自己调用
+    public int getOrientation() {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
+    public int getDeviceOrientation() {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
+    public void changeOrientation(int orientation) {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
+    public void changeOrientationOnUiThread(int orientation) {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
+    public boolean checkKeepStartSize() {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
+    public void repairDisplayMetrics() {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
+    public int getScreenWidth() {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
+    public int getScreenHeight() {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
+    public int getDisplayWidth() {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
+    public int getDisplayHeight() {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
+    public native void nativeChangeOrientation(int orientation);
+
     /** native 层每帧回调。 */
     public void tick() {
         throw new UnsupportedOperationException("compile-only");

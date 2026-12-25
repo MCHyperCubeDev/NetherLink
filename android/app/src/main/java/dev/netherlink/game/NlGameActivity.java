@@ -18,6 +18,7 @@ import android.view.WindowManager;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -53,6 +54,7 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
     private long nativeHandle; // GameActivity 的 native 对象，取自它自己的回调
     private int surfaceFormat;
     private int sizeNotes;
+    private final Map<String, Object> answers = new ConcurrentHashMap<>();
     private final Set<String> nativeQueries = ConcurrentHashMap.newKeySet();
 
     /** 由 GameComponentFactory 在构造实例前通过反射调用。 */
@@ -319,7 +321,7 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
     }
 
     private void noteSize(String source, String size) {
-        if (sizeNotes++ < 50) {
+        if (sizeNotes++ < 80) {
             Bootstrap.record("engine_size", Bootstrap.detail(source, size));
         }
     }
@@ -352,6 +354,100 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
     public Window getWindow() {
         noteNativeQuery("getWindow");
         return super.getWindow();
+    }
+
+    // 画中画的游戏始终是横屏，与桌面的方向无关。dev 版会把整个屏幕的方向告诉引擎：回到竖屏桌面后，引擎就把宽高对调，
+    // 小窗里只剩背景色。所以查询方向一律答 0，也不让它改变方向或改写屏幕尺寸。
+    @Override
+    public int getOrientation() {
+        int actual = super.getOrientation();
+        noteAnswer("getOrientation", actual);
+        return fixedOrientation() ? 0 : actual;
+    }
+
+    @Override
+    public int getDeviceOrientation() {
+        int actual = super.getDeviceOrientation();
+        noteAnswer("getDeviceOrientation", actual);
+        return fixedOrientation() ? 0 : actual;
+    }
+
+    @Override
+    public boolean checkKeepStartSize() {
+        boolean actual = super.checkKeepStartSize();
+        noteAnswer("checkKeepStartSize", actual);
+        return !fixedOrientation() && actual;
+    }
+
+    @Override
+    public void changeOrientation(int orientation) {
+        noteAnswer("changeOrientation", orientation);
+        if (!fixedOrientation()) {
+            super.changeOrientation(orientation);
+        }
+    }
+
+    @Override
+    public void changeOrientationOnUiThread(int orientation) {
+        noteAnswer("changeOrientationOnUiThread", orientation);
+        if (!fixedOrientation()) {
+            super.changeOrientationOnUiThread(orientation);
+        }
+    }
+
+    @Override
+    public void nativeChangeOrientation(int orientation) {
+        noteAnswer("nativeChangeOrientation", orientation);
+        if (!fixedOrientation()) {
+            super.nativeChangeOrientation(orientation);
+        }
+    }
+
+    @Override
+    public void repairDisplayMetrics() {
+        noteAnswer("repairDisplayMetrics", "called");
+        if (!fixedOrientation()) {
+            super.repairDisplayMetrics();
+        }
+    }
+
+    @Override
+    public int getScreenWidth() {
+        int actual = super.getScreenWidth();
+        noteAnswer("getScreenWidth", actual);
+        return actual;
+    }
+
+    @Override
+    public int getScreenHeight() {
+        int actual = super.getScreenHeight();
+        noteAnswer("getScreenHeight", actual);
+        return actual;
+    }
+
+    @Override
+    public int getDisplayWidth() {
+        int actual = super.getDisplayWidth();
+        noteAnswer("getDisplayWidth", actual);
+        return actual;
+    }
+
+    @Override
+    public int getDisplayHeight() {
+        int actual = super.getDisplayHeight();
+        noteAnswer("getDisplayHeight", actual);
+        return actual;
+    }
+
+    private boolean fixedOrientation() {
+        return pip != null && pip.wanted();
+    }
+
+    /** 每个查询只在答案变化时记录。 */
+    private void noteAnswer(String what, Object value) {
+        if (answers != null && !value.equals(answers.put(what, value))) {
+            noteSize(what, String.valueOf(value));
+        }
     }
 
     /** 记下 native 层与 dev 版代码经哪些方法查询窗口（每个调用处一次），用于查明引擎从哪里得到渲染尺寸。 */
