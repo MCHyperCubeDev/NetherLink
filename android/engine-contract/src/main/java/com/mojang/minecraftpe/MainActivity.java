@@ -27,6 +27,28 @@ public class MainActivity extends android.app.Activity {
         throw new UnsupportedOperationException("compile-only");
     }
 
+    // native 层查询屏幕尺寸
+    public int getScreenWidth() {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
+    public int getScreenHeight() {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
+    public int getDisplayWidth() {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
+    public int getDisplayHeight() {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
+    /** 通知引擎尺寸变化。 */
+    public void nativeResize(int width, int height) {
+        throw new UnsupportedOperationException("compile-only");
+    }
+
     /** native 层每帧回调。 */
     public void tick() {
         throw new UnsupportedOperationException("compile-only");

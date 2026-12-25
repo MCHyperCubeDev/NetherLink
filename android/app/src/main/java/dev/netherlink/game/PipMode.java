@@ -13,13 +13,19 @@ import android.util.DisplayMetrics;
 import android.util.Rational;
 import android.view.SurfaceView;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
+
 /**
  * 电脑或 Agent 启动的游戏以画中画运行（GameLauncher.Request 决定，经 EXTRA_PICTURE_IN_PICTURE 传入）。
  *
  * 系统把画中画里的 Activity 视为"可见但已暂停"，窗口也只有几百像素宽。游戏必须感觉不到这两件事：
  * - NlGameActivity 按 keepsRunning() 不把暂停与失去焦点交给引擎；
- * - 整个会话都按横屏的全屏尺寸渲染：SurfaceView 的缓冲区、交给引擎的内容区域与 Configuration 三者一致
- *   （缺一个，引擎就会按小窗的大小只画缓冲区的一角），由系统缩放显示。界面布局、截图和触控坐标因此都不变。
+ * - 整个会话都按横屏的全屏尺寸渲染：SurfaceView 的缓冲区、交给引擎的内容区域与 Configuration、
+ *   引擎查询到的屏幕尺寸全部一致（缺一个，引擎就会按小窗的大小只画缓冲区的一角），由系统缩放显示。界面布局、截图和触控坐标因此都不变。
  * 只在主线程使用。
  */
 final class PipMode {
@@ -34,7 +40,10 @@ final class PipMode {
     final int height;
     final Configuration configuration;
 
+    private static final Pattern SIZE_METHOD = Pattern.compile("(?i)width|height|resize|rect|metrics|surface|screensize|displaysize");
+
     private final Activity activity;
+    private final Set<String> sources = ConcurrentHashMap.newKeySet();
     private final boolean wanted;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable enterFirst = this::enterFirst;
@@ -60,6 +69,47 @@ final class PipMode {
 
     boolean wanted() {
         return wanted;
+    }
+
+    /** 取渲染尺寸，并在会话记录里留下引擎从哪里取尺寸（每个来源一次）；可在引擎线程调用。 */
+    int width(String source) {
+        if (sources.size() < 12 && sources.add(source)) {
+            Bootstrap.record("pip_size", Bootstrap.detail("source", source));
+        }
+        return width;
+    }
+
+    int height(String source) {
+        width(source);
+        return height;
+    }
+
+    /** dev 版更新后可能换用别的方法取尺寸：把相关方法的签名写进会话记录，小窗画面不对时据此排查。 */
+    void recordSizeMethods() {
+        if (!wanted) {
+            return;
+        }
+        StringBuilder found = new StringBuilder();
+        for (Class<?> type = activity.getClass().getSuperclass(); type != null
+                && !type.getName().startsWith("androidx.") && type != Activity.class; type = type.getSuperclass()) {
+            Method[] methods;
+            try {
+                methods = type.getDeclaredMethods();
+            } catch (LinkageError error) { // 签名里有 dev 版没有打包的类
+                found.append(type.getSimpleName()).append(": ").append(error.getMessage()).append("; ");
+                continue;
+            }
+            for (Method method : methods) {
+                if (SIZE_METHOD.matcher(method.getName()).find()) {
+                    found.append(method.getReturnType().getSimpleName()).append(' ').append(method.getName()).append('(');
+                    for (Class<?> parameter : method.getParameterTypes()) {
+                        found.append(parameter.getSimpleName()).append(' ');
+                    }
+                    found.append(Modifier.isStatic(method.getModifiers()) ? ") static; " : "); ");
+                }
+            }
+        }
+        Bootstrap.record("pip_size_methods", Bootstrap.detail("methods", found.toString()));
     }
 
     /** 正在或即将处于画中画：引擎继续运行。 */
