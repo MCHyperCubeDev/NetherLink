@@ -18,6 +18,10 @@ public class MainActivity extends android.app.Activity {
     }
 
     // 继承自 GameActivity：把窗口的变化通知引擎
+    protected native void onStartNative(long handle);
+
+    protected native void onStopNative(long handle);
+
     protected void onContentRectChangedNative(long handle, int x, int y, int width, int height) {
         throw new UnsupportedOperationException("compile-only");
     }
