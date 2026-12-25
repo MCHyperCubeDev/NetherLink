@@ -1,6 +1,8 @@
 package dev.netherlink.game;
 
 import android.app.Activity;
+import android.content.res.Configuration;
+import android.view.SurfaceHolder;
 
 import com.facebook.react.bridge.Callback;
 
@@ -40,6 +42,22 @@ final class EngineBridge {
     static void frameworkResume(Activity activity) {
         nativeActivityOnly(activity, "onResume");
     }
+
+    /**
+     * 只执行 GameActivity 的处理，跳过 dev 版 MainActivity 的重写：后者会把小窗的实际尺寸另行告诉引擎（见 PipMode）。
+     * 返回 false 表示没有执行。
+     */
+    static boolean surfaceChanged(Activity activity, SurfaceHolder holder, int format, int width, int height) {
+        return nativeSurfaceChanged(activity, holder, format, width, height);
+    }
+
+    static boolean configurationChanged(Activity activity, Configuration configuration) {
+        return nativeConfigurationChanged(activity, configuration);
+    }
+
+    private static native boolean nativeSurfaceChanged(Activity activity, SurfaceHolder holder, int format, int width, int height);
+
+    private static native boolean nativeConfigurationChanged(Activity activity, Configuration configuration);
 
     private static native void nativeActivityOnly(Activity activity, String method);
 

@@ -5,21 +5,15 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.res.Configuration;
-import android.content.res.Resources;
 import android.content.res.loader.ResourcesLoader;
 import android.content.res.loader.ResourcesProvider;
 import android.os.Bundle;
-import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.view.Surface;
-import android.view.SurfaceView;
-import android.view.Window;
-import android.view.WindowManager;
+import android.view.SurfaceHolder;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 继承 dev 版 MainActivity 的薄子类，只做这些事：
@@ -33,7 +27,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * 本类只在游戏类加载器中使用；编译时依赖 engine-contract 中的空声明。
  */
-public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implements PipMode.Engine {
+public class NlGameActivity extends com.mojang.minecraftpe.MainActivity {
     private static String runtimeApk;
     private static String[] runtimeSplits = new String[0];
     private static String runtimeLibDir;
@@ -49,11 +43,6 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
     /** 引擎所知的状态；画中画期间与系统给 Activity 的状态不同。 */
     private boolean engineResumed;
     private boolean engineFocused;
-    private Configuration windowConfiguration;
-    private long nativeHandle; // GameActivity 的 native 对象，取自它自己的回调
-    private int surfaceFormat;
-    private int sizeNotes;
-    private final Set<String> nativeQueries = ConcurrentHashMap.newKeySet();
 
     /** 由 GameComponentFactory 在构造实例前通过反射调用。 */
     public static void configure(String apk, String[] splits, String libDir, String session) {
@@ -113,7 +102,7 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
             // GameActivity 继承 AppCompatActivity，必须在 super.onCreate 之前换成 dev 版声明的 AppCompat 主题
             setTheme(theme);
         }
-        pip = new PipMode(this, getIntent().getBooleanExtra(GameContract.EXTRA_PICTURE_IN_PICTURE, false), this);
+        pip = new PipMode(this, getIntent().getBooleanExtra(GameContract.EXTRA_PICTURE_IN_PICTURE, false));
         try {
             super.onCreate(state);
         } catch (RuntimeException | Error error) {
@@ -121,6 +110,7 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
             throw error;
         }
         Bootstrap.record("on_create_exit", Bootstrap.detail("finishing", isFinishing()));
+        pip.attach();
         try {
             String worldId = getIntent().getStringExtra(GameContract.EXTRA_WORLD_ID);
             String worldName = getIntent().getStringExtra(GameContract.EXTRA_WORLD_NAME);
@@ -224,11 +214,7 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
 
     @Override
     protected void onPause() {
-        if (!engineResumed) { // 离开全屏前已经暂停，见 suspend
-            EngineBridge.frameworkPause(this);
-            return;
-        }
-        if (pip.keepsRunning()) {
+        if (engineResumed && pip.keepsRunning()) {
             EngineBridge.frameworkPause(this);
             if (!engineFocused) { // 熄屏再亮屏后直接回到画中画：窗口不会再得到焦点
                 focusEngine(true);
@@ -244,119 +230,6 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
         super.onPause();
     }
 
-    @Override
-    public void suspend() {
-        if (engineFocused) {
-            focusEngine(false);
-        }
-        if (engineResumed) {
-            pauseEngine();
-        }
-    }
-
-    @Override
-    public void resume() {
-        if (!engineResumed) {
-            super.onResume();
-            engineResumed = true;
-        }
-        if (!engineFocused) {
-            focusEngine(true);
-        }
-        refresh();
-    }
-
-    @Override
-    public void refresh() {
-        SurfaceView view = ScreenCapture.findSurface(getWindow().getDecorView());
-        if (nativeHandle == 0 || view == null || !view.getHolder().getSurface().isValid()) {
-            return;
-        }
-        int width = view.getWidth();
-        int height = view.getHeight();
-        if (windowConfiguration != null) {
-            super.onConfigurationChangedNative(nativeHandle, new Configuration(windowConfiguration));
-        }
-        super.onSurfaceChangedNative(nativeHandle, view.getHolder().getSurface(), surfaceFormat, width, height);
-        // 引擎可能忽略与上次相同的区域，所以先给一个不同的
-        super.onContentRectChangedNative(nativeHandle, 0, 0, width - 2, height);
-        super.onContentRectChangedNative(nativeHandle, 0, 0, width, height);
-        noteSize("resent", width + "x" + height);
-    }
-
-    // 引擎由这三项得知窗口尺寸。记下每次变化：切换小窗后引擎仍用旧尺寸时，据此查明它信了哪一项。
-    @Override
-    protected void onContentRectChangedNative(long handle, int x, int y, int width, int height) {
-        nativeHandle = handle;
-        noteSize("rect", x + "," + y + " " + width + "x" + height);
-        super.onContentRectChangedNative(handle, x, y, width, height);
-    }
-
-    @Override
-    protected void onSurfaceChangedNative(long handle, Surface surface, int format, int width, int height) {
-        nativeHandle = handle;
-        surfaceFormat = format;
-        noteSize("surface", width + "x" + height);
-        super.onSurfaceChangedNative(handle, surface, format, width, height);
-    }
-
-    @Override
-    protected void onConfigurationChangedNative(long handle, Configuration configuration) {
-        nativeHandle = handle;
-        noteSize("config", configuration.screenWidthDp + "x" + configuration.screenHeightDp + "dp "
-                + (configuration.orientation == Configuration.ORIENTATION_PORTRAIT ? "portrait" : "landscape"));
-        super.onConfigurationChangedNative(handle, configuration);
-    }
-
-    private void noteSize(String source, String size) {
-        if (sizeNotes++ < 40) {
-            Bootstrap.record("engine_size", Bootstrap.detail(source, size));
-        }
-    }
-
-    @Override
-    public void onConfigurationChanged(Configuration configuration) {
-        windowConfiguration = configuration;
-        super.onConfigurationChanged(configuration);
-    }
-
-    @Override
-    public WindowManager getWindowManager() {
-        noteNativeQuery("getWindowManager");
-        return super.getWindowManager();
-    }
-
-    @Override
-    public Object getSystemService(String name) {
-        noteNativeQuery("getSystemService " + name);
-        return super.getSystemService(name);
-    }
-
-    @Override
-    public Resources getResources() {
-        noteNativeQuery("getResources");
-        return super.getResources();
-    }
-
-    @Override
-    public Window getWindow() {
-        noteNativeQuery("getWindow");
-        return super.getWindow();
-    }
-
-    /** 记下引擎线程经哪些方法查询窗口（每个一次），用于查明它从哪里得到渲染尺寸。 */
-    private void noteNativeQuery(String what) {
-        if (nativeQueries == null || nativeQueries.size() >= 12 || nativeQueries.contains(what)
-                || Looper.myLooper() == Looper.getMainLooper()) {
-            return;
-        }
-        StackTraceElement[] stack = new Throwable().getStackTrace(); // [0] 本方法，[1] 被重写的方法，[2] 调用者
-        if ((stack.length == 2 || stack[2].getClassName().startsWith("com.mojang")) && nativeQueries.add(what)) {
-            Bootstrap.record("native_query", Bootstrap.detail("what", what,
-                    "caller", stack.length == 2 ? "native" : stack[2].getMethodName()));
-        }
-    }
-
     private void focusEngine(boolean focused) {
         engineFocused = focused;
         super.onWindowFocusChanged(focused);
@@ -369,6 +242,75 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
         }
     }
 
+    /** 小窗里窗口变小，但缓冲区仍是全屏尺寸：引擎的视口必须与缓冲区一致，否则只画左下角一块。 */
+    @Override
+    protected void onContentRectChangedNative(long handle, int x, int y, int width, int height) {
+        if (pip != null && pip.wanted()) {
+            super.onContentRectChangedNative(handle, 0, 0, pip.width("contentRect " + width + "x" + height), pip.height);
+        } else {
+            super.onContentRectChangedNative(handle, x, y, width, height);
+        }
+    }
+
+    @Override
+    protected void onConfigurationChangedNative(long handle, Configuration configuration) {
+        super.onConfigurationChangedNative(handle, pip != null && pip.wanted() ? pip.configuration : configuration);
+    }
+
+    @Override
+    protected void onSurfaceChangedNative(long handle, Surface surface, int format, int width, int height) {
+        if (pip != null && pip.wanted()) {
+            super.onSurfaceChangedNative(handle, surface, format, pip.width("surface " + width + "x" + height), pip.height);
+        } else {
+            super.onSurfaceChangedNative(handle, surface, format, width, height);
+        }
+    }
+
+    // 窗口变化直接交给 GameActivity：dev 版 MainActivity 自己的处理会绕过上面几项，让引擎改用小窗的尺寸
+    @Override
+    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+        if (pip == null || !pip.wanted() || !EngineBridge.surfaceChanged(this, holder, format, width, height)) {
+            super.surfaceChanged(holder, format, width, height);
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration configuration) {
+        if (pip == null || !pip.wanted() || !EngineBridge.configurationChanged(this, configuration)) {
+            super.onConfigurationChanged(configuration);
+        }
+    }
+
+    // native 层直接查询的尺寸：同样必须是缓冲区的尺寸
+    @Override
+    public int getScreenWidth() {
+        return pip != null && pip.wanted() ? pip.width("getScreenWidth") : super.getScreenWidth();
+    }
+
+    @Override
+    public int getScreenHeight() {
+        return pip != null && pip.wanted() ? pip.height("getScreenHeight") : super.getScreenHeight();
+    }
+
+    @Override
+    public int getDisplayWidth() {
+        return pip != null && pip.wanted() ? pip.width("getDisplayWidth") : super.getDisplayWidth();
+    }
+
+    @Override
+    public int getDisplayHeight() {
+        return pip != null && pip.wanted() ? pip.height("getDisplayHeight") : super.getDisplayHeight();
+    }
+
+    @Override
+    public void nativeResize(int width, int height) {
+        if (pip != null && pip.wanted()) {
+            super.nativeResize(pip.width("nativeResize " + width + "x" + height), pip.height);
+        } else {
+            super.nativeResize(width, height);
+        }
+    }
+
     @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
@@ -378,7 +320,6 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
     @Override
     public void onPictureInPictureModeChanged(boolean active, Configuration configuration) {
         super.onPictureInPictureModeChanged(active, configuration);
-        windowConfiguration = configuration;
         pip.onChanged(active);
     }
 

@@ -134,10 +134,6 @@ final class Format {
             case "pip_entered": return "进入画中画";
             case "pip_exited": return "离开画中画";
             case "pip_refused": return "系统拒绝画中画";
-            case "blank_found": return "切换大小后画面空白，正在修复";
-            case "blank_repaired": return "画面已恢复";
-            case "blank_remains": return "画面仍然空白";
-            case "pip_resumed": return "小窗已稳定，游戏继续";
             case "pip_failed": return "没能进入画中画，保持全屏";
             default: return stage;
         }
