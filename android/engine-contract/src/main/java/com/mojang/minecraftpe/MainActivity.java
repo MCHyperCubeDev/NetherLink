@@ -30,9 +30,6 @@ public class MainActivity extends android.app.Activity {
         throw new UnsupportedOperationException("compile-only");
     }
 
-    /** 通知引擎尺寸变化。 */
-    public native void nativeResize(int width, int height);
-
     /** native 层每帧回调。 */
     public void tick() {
         throw new UnsupportedOperationException("compile-only");

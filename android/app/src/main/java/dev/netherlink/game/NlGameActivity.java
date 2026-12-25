@@ -284,12 +284,6 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
         super.onContentRectChangedNative(nativeHandle, 0, 0, width - 2, height);
         super.onContentRectChangedNative(nativeHandle, 0, 0, width, height);
         noteSize("resent", width + "x" + height);
-        try {
-            super.nativeResize(width, height);
-            noteSize("native_resize", "done");
-        } catch (UnsatisfiedLinkError error) {
-            noteSize("native_resize", "missing");
-        }
     }
 
     /** 游戏的 Context 不随窗口更新（见 attachBaseContext）：屏幕旋转后，其中的尺寸会是整个竖屏。 */

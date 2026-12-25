@@ -112,11 +112,6 @@ final class PipMode {
             resumeWhenSettled(current, 0, 0, 0);
         } else if (started) { // 第一次进入时引擎还没有画面
             repair.check();
-            main.postDelayed(() -> { // 展开后同样重置成全屏的尺寸
-                if (current == generation) {
-                    engine.refresh();
-                }
-            }, 500);
         }
         suspended &= active;
         started |= active;
