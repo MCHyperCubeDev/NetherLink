@@ -374,12 +374,12 @@ void timelineIsCapped() {
     Fixture fixture;
     auto    sessions = fixture.make();
     sessions.launched(launchResult());
-    for (int index = 0; index < 100; ++index) {
+    for (int index = 0; index < 160; ++index) {
         sessions.gameEvent("s-1", "stage_" + std::to_string(index), nullptr);
     }
     const auto list = stages(sessions.snapshot());
     CHECK(list.size() == GameSessions::kMaxEvents);
-    CHECK(list.back() == "stage_99" && list.front() == "stage_40");
+    CHECK(list.back() == "stage_159" && list.front() == "stage_40");
     CHECK(!sessions.snapshot(false).contains("events"));
 }
 
