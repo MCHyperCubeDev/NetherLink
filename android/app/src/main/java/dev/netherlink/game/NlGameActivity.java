@@ -100,7 +100,8 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity {
             // GameActivity 继承 AppCompatActivity，必须在 super.onCreate 之前换成 dev 版声明的 AppCompat 主题
             setTheme(theme);
         }
-        pip = new PipMode(this, getIntent().getBooleanExtra(GameContract.EXTRA_PICTURE_IN_PICTURE, false));
+        pip = new PipMode(this, getIntent().getBooleanExtra(GameContract.EXTRA_PICTURE_IN_PICTURE, false),
+                new BlankRepair(this, this::restartEngine));
         try {
             super.onCreate(state);
         } catch (RuntimeException | Error error) {
@@ -225,6 +226,15 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity {
         Bootstrap.record("on_pause");
         engineResumed = false;
         super.onPause();
+    }
+
+    /** 画中画里引擎停止绘制时的最后手段，见 BlankRepair。 */
+    private void restartEngine() {
+        if (engineResumed) {
+            pauseEngine();
+            super.onResume();
+            engineResumed = true;
+        }
     }
 
     private void focusEngine(boolean focused) {

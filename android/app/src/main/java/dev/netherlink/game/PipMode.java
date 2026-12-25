@@ -10,10 +10,6 @@ import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.util.Rational;
 
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
-import java.util.regex.Pattern;
-
 /**
  * 电脑或 Agent 启动的游戏以画中画运行（GameLauncher.Request 决定，经 EXTRA_PICTURE_IN_PICTURE 传入）。
  *
@@ -31,10 +27,9 @@ final class PipMode {
     /** 系统允许的最大宽高比是 2.39:1。 */
     private static final float MAX_RATIO = 2.39f;
 
-    private static final Pattern SIZE_METHOD = Pattern.compile("(?i)width|height|resize|rect|metrics|surface|screensize|displaysize");
-
     private final Activity activity;
     private final boolean wanted;
+    private final BlankRepair repair;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Runnable enterFirst = this::enterFirst;
     private final Runnable enterTimeout = this::enterTimedOut;
@@ -43,34 +38,10 @@ final class PipMode {
     private boolean entering;
     private long waitingSince;
 
-    PipMode(Activity activity, boolean wanted) {
+    PipMode(Activity activity, boolean wanted, BlankRepair repair) {
         this.activity = activity;
         this.wanted = wanted;
-    }
-
-    /** 把 dev 版中与尺寸有关的方法写进会话记录，用于查明引擎从哪里得到小窗的尺寸。 */
-    private void recordSizeMethods() {
-        StringBuilder found = new StringBuilder();
-        for (Class<?> type = activity.getClass().getSuperclass(); type != null
-                && !type.getName().startsWith("androidx.") && type != Activity.class; type = type.getSuperclass()) {
-            Method[] methods;
-            try {
-                methods = type.getDeclaredMethods();
-            } catch (LinkageError error) { // 签名里有 dev 版没有打包的类
-                found.append(type.getSimpleName()).append(": ").append(error.getMessage()).append("; ");
-                continue;
-            }
-            for (Method method : methods) {
-                if (SIZE_METHOD.matcher(method.getName()).find()) {
-                    found.append(method.getReturnType().getSimpleName()).append(' ').append(method.getName()).append('(');
-                    for (Class<?> parameter : method.getParameterTypes()) {
-                        found.append(parameter.getSimpleName()).append(' ');
-                    }
-                    found.append(Modifier.isStatic(method.getModifiers()) ? ") static; " : "); ");
-                }
-            }
-        }
-        Bootstrap.record("pip_size_methods", Bootstrap.detail("methods", found.toString()));
+        this.repair = repair;
     }
 
     /** 正在或即将处于画中画：引擎继续运行。 */
@@ -90,6 +61,7 @@ final class PipMode {
         main.removeCallbacks(enterFirst);
         main.removeCallbacks(enterTimeout);
         entering = false;
+        repair.cancel();
     }
 
     /** 用户从全屏回到桌面或切换应用。 */
@@ -103,10 +75,11 @@ final class PipMode {
         main.removeCallbacks(enterTimeout);
         entering = false;
         Bootstrap.record(active ? "pip_entered" : "pip_exited");
-        if (active && !started) {
-            started = true;
-            recordSizeMethods();
+        repair.watch();
+        if (started) { // 第一次进入时引擎还没有画面
+            repair.check();
         }
+        started |= active;
     }
 
     // 启动动画期间系统可能暂时拒绝，过一会儿再试
