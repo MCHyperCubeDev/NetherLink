@@ -30,6 +30,9 @@ interface IAgentService {
     // 用户调试路线（design.md §16）：开关悬浮控制台；开启时 agent 经 Safaia 连接手机上运行的游戏
     String setConsole(boolean enabled);
 
+    // 后台屏幕（需要 root）：开启时先试着创建一次，成功才保存。之后由电脑或 Agent 启动的游戏在后台屏幕上运行
+    String setRootDisplay(boolean enabled);
+
     // :game 进程启动或 agent 重启后调用：登记游戏会话，返回运行时接入点 {"port":..,"token":..}
     String attachGame(String sessionId, int pid, IGameClient client);
     oneway void reportGameEvent(String sessionId, String stage, String detailJson);

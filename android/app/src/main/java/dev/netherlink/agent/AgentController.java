@@ -105,6 +105,7 @@ final class AgentController {
     private String runtimeError;
     private long runtimeCachedAt;
     private String linkEndpoint;
+    private RootDisplay rootDisplay; // 当前会话所在的后台屏幕
 
     private AgentController(Context app) {
         this.app = app;
@@ -162,14 +163,55 @@ final class AgentController {
 
     // ---- 游戏生命周期 --------------------------------------------------------
 
+    /** 开启时先创建一次后台屏幕：确认有 root，也让授权提示在用户看着手机时出现。 */
+    JSONObject setRootDisplay(boolean enabled) {
+        if (enabled) {
+            try {
+                RootDisplay.open(app).close();
+            } catch (IOException e) {
+                return failure("needs_user_action", e.getMessage());
+            }
+        }
+        AgentPrefs.setRootDisplayEnabled(app, enabled);
+        try {
+            return new JSONObject().put("ok", true).put("enabled", enabled);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void closeRootDisplay() {
+        if (rootDisplay != null) {
+            rootDisplay.close();
+            rootDisplay = null;
+        }
+    }
+
     synchronized JSONObject launch(GameLauncher.Request request) {
+        // 由电脑或 Agent 启动的才放到后台屏幕；先开好屏幕再结束旧会话，开不了时旧游戏不受影响
+        RootDisplay display = null;
+        if (request.pictureInPicture && AgentPrefs.rootDisplayEnabled(app)) {
+            try {
+                display = RootDisplay.open(app);
+            } catch (IOException e) {
+                return failure("needs_user_action", e.getMessage() + "。也可以在手机 NetherLink 的设置里关闭“锁屏后继续运行”");
+            }
+            request.displayId = display.id;
+            request.pictureInPicture = false;
+        }
         // 新的启动替换旧会话：旧进程由 GameLauncher 结束，旧会话按"被替换"收尾
         JSONObject replaced = session("replace_live", args("reason", "replaced", "message", "被新的启动替换"));
         if (replaced != null && !replaced.optString("replaced").isEmpty()) {
             unlinkClient();
         }
+        if (rootDisplay != null) {
+            GameLauncher.killGameProcessAndWait(app, 5_000); // 屏幕销毁前先结束上面的游戏
+            closeRootDisplay();
+        }
+        rootDisplay = display;
         JSONObject result = GameLauncher.launch(app, request);
         if (!result.optBoolean("ok")) {
+            closeRootDisplay();
             changed();
             return result;
         }
@@ -865,6 +907,9 @@ final class AgentController {
             gameWakeLock.acquire();
         } else if (!gameActive && gameWakeLock.isHeld()) {
             gameWakeLock.release();
+        }
+        if (!gameActive) {
+            closeRootDisplay();
         }
         boolean linkConfigured = linkEndpoint != null;
         if (linkConfigured && !wifiLock.isHeld()) {

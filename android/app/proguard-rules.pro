@@ -15,6 +15,11 @@
     static <methods>;
 }
 
+# 后台屏幕的持有者：由 app_process 按名字启动，应用代码里没有调用
+-keep class dev.netherlink.root.DisplayHost {
+    public static void main(java.lang.String[]);
+}
+
 # :game 进程的宿主：游戏类加载器按名字加载 NlGameActivity 并反射调用 configure；
 # 它继承 dev 版的 MainActivity，覆盖的方法由 dev 版的代码调用。整个包原样保留
 -keep class dev.netherlink.game.** { *; }

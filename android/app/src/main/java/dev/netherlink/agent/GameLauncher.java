@@ -1,6 +1,7 @@
 package dev.netherlink.agent;
 
 import android.app.ActivityManager;
+import android.app.ActivityOptions;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
@@ -39,6 +40,8 @@ public final class GameLauncher {
          * 系统报告的进程重要性不可靠，实测（小米 23117RK66C）用户停在别的应用时仍报告前台。
          */
         public boolean pictureInPicture;
+        /** 在这块后台屏幕上运行（见 RootDisplay）；0 是手机屏幕。 */
+        public int displayId;
 
         /** {"world":..,"world_name":..,"params":..}；无法解析时返回默认请求。 */
         public static Request fromJson(String text) {
@@ -139,7 +142,13 @@ public final class GameLauncher {
             if (request.engineParams != null && !request.engineParams.trim().isEmpty()) {
                 intent.putExtra(GameContract.EXTRA_ENGINE_PARAMS, request.engineParams.trim());
             }
-            context.startActivity(intent);
+            Bundle options = null;
+            if (request.displayId != 0) {
+                removeGameTasks(context);
+                intent.addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK).putExtra(GameContract.EXTRA_OFFSCREEN, true);
+                options = ActivityOptions.makeBasic().setLaunchDisplayId(request.displayId).toBundle();
+            }
+            context.startActivity(intent, options);
             return new JSONObject()
                     .put("ok", true)
                     .put("session", sessionId)
@@ -147,12 +156,23 @@ public final class GameLauncher {
                     .put("world_id", worldId)
                     .put("world_name", worldName)
                     .put("picture_in_picture", request.pictureInPicture)
+                    .put("offscreen", request.displayId != 0)
                     .put("runtime_port", port)
                     .put("runtime_token", token); // 只交给 AgentController，不对外返回
         } catch (JSONException e) {
             throw new IllegalStateException(e);
         } catch (RuntimeException e) {
             return failure("internal_error", String.valueOf(e));
+        }
+    }
+
+    /** 手机屏幕上留下的旧任务会吸引新的启动，先移除（进程此时已经退出）。 */
+    private static void removeGameTasks(Context context) {
+        for (ActivityManager.AppTask task : context.getSystemService(ActivityManager.class).getAppTasks()) {
+            Intent base = task.getTaskInfo().baseIntent;
+            if (base.getComponent() != null && GameContract.DECLARED_ACTIVITY.equals(base.getComponent().getClassName())) {
+                task.finishAndRemoveTask();
+            }
         }
     }
 

@@ -201,6 +201,11 @@ public final class AgentService extends Service {
         }
 
         @Override
+        public String setRootDisplay(boolean enabled) {
+            return controller.setRootDisplay(enabled).toString();
+        }
+
+        @Override
         public String setConsole(boolean enabled) {
             return controller.setConsole(enabled).toString();
         }

@@ -30,6 +30,8 @@ public final class GameContract {
     public static final String EXTRA_RUNTIME_TOKEN = "dev.netherlink.extra.RUNTIME_TOKEN";
     /** 电脑或 Agent 启动：显示后立即转为画中画（见 PipMode）。 */
     public static final String EXTRA_PICTURE_IN_PICTURE = "dev.netherlink.extra.PICTURE_IN_PICTURE";
+    /** 在后台屏幕上运行（agent 的 RootDisplay）：引擎不因失去焦点暂停，尺寸只看自己的画面。 */
+    public static final String EXTRA_OFFSCREEN = "dev.netherlink.extra.OFFSCREEN";
     /** Bundle<String,String>：在加载 libminecraftpe.so 之前通过 Os.setenv 写入进程环境。 */
     public static final String EXTRA_ENV = "dev.netherlink.extra.ENV";
 

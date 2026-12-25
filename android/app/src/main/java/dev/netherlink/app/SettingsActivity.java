@@ -1,5 +1,6 @@
 package dev.netherlink.app;
 
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -15,27 +16,47 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
 import dev.netherlink.BuildConfig;
 import dev.netherlink.R;
+import dev.netherlink.agent.AgentPrefs;
 import dev.netherlink.agent.BootReceiver;
 import dev.netherlink.app.ui.Palette;
 import dev.netherlink.app.ui.Ui;
 
 /** 设置：外观、连接偏好、诊断信息、首次向导与版本。 */
-public final class SettingsActivity extends NlActivity {
+public final class SettingsActivity extends NlActivity implements AgentClient.Observer {
     private static final String GITHUB_URL = "https://github.com/GitHub-Zero123/NetherLink";
     private static final String[] THEMES = {"跟随系统", "浅色", "深色"};
     private static final String[] ACCENTS = {"跟随壁纸", "经典蓝"};
 
     private Ui ui;
+    private AgentClient client;
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         ui = new Ui(this, Palette.of(this));
         Screens.applyWindow(this, ui.palette);
+        client = new AgentClient(this, this);
         setContentView(buildLayout());
     }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        client.connect();
+    }
+
+    @Override
+    protected void onStop() {
+        client.disconnect();
+        super.onStop();
+    }
+
+    @Override
+    public void onState(JSONObject state) {}
 
     private View buildLayout() {
         Palette p = ui.palette;
@@ -74,6 +95,9 @@ public final class SettingsActivity extends NlActivity {
         body.addView(sectionLabel("连接"), ui.top(Ui.fill(), 20));
         body.addView(connectionCard(), ui.top(Ui.fill(), 8));
 
+        body.addView(sectionLabel("游戏"), ui.top(Ui.fill(), 20));
+        body.addView(gameCard(), ui.top(Ui.fill(), 8));
+
         body.addView(sectionLabel("其他"), ui.top(Ui.fill(), 20));
         LinearLayout other = ui.card();
         other.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(4));
@@ -92,6 +116,35 @@ public final class SettingsActivity extends NlActivity {
         other.addView(ui.listRow(R.drawable.ic_help, p.textSecondary, "版本", "Android " + Build.VERSION.RELEASE, version, null), Ui.fill());
         body.addView(other, ui.top(Ui.fill(), 8));
         return root;
+    }
+
+    private LinearLayout gameCard() {
+        LinearLayout card = ui.card();
+        card.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(4));
+        Switch toggle = new Switch(this);
+        toggle.setContentDescription("锁屏后继续运行");
+        toggle.setChecked(AgentPrefs.rootDisplayEnabled(this));
+        card.addView(ui.listRow(R.drawable.ic_lock, ui.palette.textSecondary, "锁屏后继续运行（需要 root）",
+                "由 AI 或电脑启动的游戏改在后台屏幕上运行，手机可以锁屏或做别的事。手机上看不到这个游戏，下次启动游戏时生效。",
+                toggle, v -> {
+                    if (toggle.isEnabled()) toggle.performClick();
+                }), Ui.fill());
+        toggle.setOnCheckedChangeListener((button, enabled) -> {
+            if (!button.isEnabled()) return;
+            button.setEnabled(false);
+            client.call(service -> service.setRootDisplay(enabled), result -> {
+                if (isDestroyed()) return;
+                if (!result.optBoolean("ok")) {
+                    button.setChecked(AgentPrefs.rootDisplayEnabled(this));
+                    JSONObject error = result.optJSONObject("error");
+                    new AlertDialog.Builder(this).setTitle("没能更改设置")
+                            .setMessage(error != null ? error.optString("message") : "未知错误")
+                            .setPositiveButton("知道了", null).show();
+                }
+                button.setEnabled(true);
+            });
+        });
+        return card;
     }
 
     private LinearLayout connectionCard() {

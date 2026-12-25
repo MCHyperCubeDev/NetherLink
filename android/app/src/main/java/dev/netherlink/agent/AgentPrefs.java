@@ -9,6 +9,7 @@ import java.io.File;
  */
 public final class AgentPrefs {
     private static final String CONSOLE = "agent/console-enabled";
+    private static final String ROOT_DISPLAY = "agent/root-display-enabled";
 
     private AgentPrefs() {}
 
@@ -18,11 +19,24 @@ public final class AgentPrefs {
     }
 
     static void setConsoleEnabled(Context context, boolean enabled) {
-        File file = new File(context.getFilesDir(), CONSOLE);
+        set(context, CONSOLE, enabled);
+    }
+
+    /** 电脑或 Agent 启动的游戏是否放到后台屏幕上运行（需要 root，见 RootDisplay）。 */
+    public static boolean rootDisplayEnabled(Context context) {
+        return new File(context.getFilesDir(), ROOT_DISPLAY).isFile();
+    }
+
+    static void setRootDisplayEnabled(Context context, boolean enabled) {
+        set(context, ROOT_DISPLAY, enabled);
+    }
+
+    private static void set(Context context, String name, boolean enabled) {
+        File file = new File(context.getFilesDir(), name);
         if (enabled) {
             AgentController.write(file, String.valueOf(System.currentTimeMillis()));
         } else if (file.isFile() && !file.delete()) {
-            android.util.Log.w("NetherLink", "cannot clear console flag");
+            android.util.Log.w("NetherLink", "cannot clear " + name);
         }
     }
 }

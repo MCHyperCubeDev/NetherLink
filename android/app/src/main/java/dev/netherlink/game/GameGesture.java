@@ -72,7 +72,7 @@ final class GameGesture {
         final MotionEvent.PointerCoords[] coords;
         final float[][] tracks;
         final int[] origin = new int[2];
-        View direct; // 画中画：直接交给游戏画面，origin 为 0
+        View direct; // 画中画或后台屏幕：直接交给游戏画面，origin 为 0
         int width, height, pressed;
         long downTime;
         float progress;
@@ -110,7 +110,7 @@ final class GameGesture {
             if (done.getCount() == 0) return;
             if (expired || id.equals(cancelledId) || System.currentTimeMillis() >= deadline
                     || activity.isFinishing() || activity.isDestroyed()
-                    || !(activity.hasWindowFocus() || activity.isInPictureInPictureMode())) {
+                    || !(activity.hasWindowFocus() || activity.isInPictureInPictureMode() || NlGameActivity.isOffscreen(activity))) {
                 finish("Game lost focus or gesture expired");
                 return;
             }
@@ -131,7 +131,7 @@ final class GameGesture {
                         finish("Game surface not ready");
                         return;
                     }
-                    direct = activity.isInPictureInPictureMode() ? surface : null;
+                    direct = activity.isInPictureInPictureMode() || NlGameActivity.isOffscreen(activity) ? surface : null;
                     if (direct == null) target.getLocationInWindow(origin);
                     active = this;
                     downTime = SystemClock.uptimeMillis();

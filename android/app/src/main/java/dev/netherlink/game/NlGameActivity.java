@@ -1,5 +1,6 @@
 package dev.netherlink.game;
 
+import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -9,8 +10,11 @@ import android.content.res.Resources;
 import android.content.res.loader.ResourcesLoader;
 import android.content.res.loader.ResourcesProvider;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.util.DisplayMetrics;
+import android.view.Display;
 import android.view.Surface;
 import android.view.SurfaceView;
 import android.view.Window;
@@ -28,7 +32,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * 2. getClassLoader 返回游戏类加载器；
  * 3. 跳过网易 SDK 初始化与登录（unisdkInit），改为引擎就绪后经 Python 桥离线进世界（OfflineLauncher）；
  * 4. 不注册 dev 版的移动网络提醒（见 registerReceiver）；
- * 5. 后台启动时以画中画运行，期间不让引擎暂停（见 PipMode）；
+ * 5. 后台启动时以画中画运行（见 PipMode），或在后台屏幕上运行（EXTRA_OFFSCREEN），期间不让引擎暂停；
  * 6. 记录生命周期证据。
  * 除 unisdkInit 外，不改写任何 native 回调的行为（setRuntimeMsg、tick 只观察后交还父类）。
  *
@@ -47,6 +51,7 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
     private AgentLink agentLink;
     private BroadcastReceiver suppressedReceiver;
     private PipMode pip;
+    private boolean offscreen; // 见 GameContract.EXTRA_OFFSCREEN
     /** 引擎所知的状态；画中画期间与系统给 Activity 的状态不同。 */
     private boolean engineResumed;
     private boolean engineFocused;
@@ -115,6 +120,7 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
             // GameActivity 继承 AppCompatActivity，必须在 super.onCreate 之前换成 dev 版声明的 AppCompat 主题
             setTheme(theme);
         }
+        offscreen = isOffscreen(this);
         pip = new PipMode(this, getIntent().getBooleanExtra(GameContract.EXTRA_PICTURE_IN_PICTURE, false), this);
         try {
             super.onCreate(state);
@@ -123,6 +129,10 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
             throw error;
         }
         Bootstrap.record("on_create_exit", Bootstrap.detail("finishing", isFinishing()));
+        if (offscreen) {
+            super.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            noteDisplay();
+        }
         try {
             String worldId = getIntent().getStringExtra(GameContract.EXTRA_WORLD_ID);
             String worldName = getIntent().getStringExtra(GameContract.EXTRA_WORLD_NAME);
@@ -222,6 +232,24 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
             engineResumed = true;
         }
         pip.onResume();
+        if (offscreen) {
+            // Android 13 的后台屏幕没有自己的焦点，窗口可能一直收不到
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (engineResumed && !engineFocused) {
+                    focusEngine(true);
+                }
+            }, 2_000);
+        }
+    }
+
+    static boolean isOffscreen(Activity activity) {
+        return activity.getIntent().getBooleanExtra(GameContract.EXTRA_OFFSCREEN, false);
+    }
+
+    private void noteDisplay() {
+        Display display = getDisplay();
+        Bootstrap.record("offscreen_display", Bootstrap.detail("id", display == null ? -1 : display.getDisplayId(),
+                "state", display == null ? -1 : display.getState()));
     }
 
     @Override
@@ -230,7 +258,7 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
             EngineBridge.frameworkPause(this);
             return;
         }
-        if (pip.keepsRunning()) {
+        if (offscreen || pip.keepsRunning()) {
             EngineBridge.frameworkPause(this);
             if (!engineFocused) { // 熄屏再亮屏后直接回到画中画：窗口不会再得到焦点
                 focusEngine(true);
@@ -447,7 +475,7 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
     }
 
     private boolean fixedOrientation() {
-        return pip != null && pip.wanted();
+        return offscreen || pip != null && pip.wanted();
     }
 
     /** 每个查询只在答案变化时记录。 */
@@ -486,7 +514,7 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
 
     @Override
     public void onWindowFocusChanged(boolean focused) {
-        if (focused || pip == null || !pip.keepsRunning()) {
+        if (focused || !offscreen && (pip == null || !pip.keepsRunning())) {
             focusEngine(focused);
         }
     }
@@ -507,6 +535,9 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity implemen
     @Override
     protected void onStop() {
         Bootstrap.record("on_stop");
+        if (offscreen) {
+            noteDisplay();
+        }
         pip.onStop();
         // 画中画被关闭或熄屏：补上之前没有告诉引擎的失去焦点与暂停
         if (engineFocused) {
