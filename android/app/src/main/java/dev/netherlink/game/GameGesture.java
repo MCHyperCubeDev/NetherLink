@@ -123,7 +123,7 @@ final class GameGesture {
                     }
                     SurfaceView surface = ScreenCapture.findSurface(decor);
                     View target = surface == null ? decor : surface;
-                    // 引擎按缓冲区尺寸理解坐标；画中画里它大于视图（见 PipMode），全屏时两者相同
+                    // 引擎按缓冲区尺寸理解坐标
                     Rect size = surface == null ? null : surface.getHolder().getSurfaceFrame();
                     width = size == null ? target.getWidth() : size.width();
                     height = size == null ? target.getHeight() : size.height();

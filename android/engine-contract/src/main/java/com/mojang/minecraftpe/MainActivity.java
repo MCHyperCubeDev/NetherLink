@@ -17,38 +17,6 @@ public class MainActivity extends android.app.Activity {
         throw new UnsupportedOperationException("compile-only");
     }
 
-    /** 继承自 GameActivity：窗口内容区域变化时通知引擎，引擎据此决定视口大小。 */
-    protected void onContentRectChangedNative(long handle, int x, int y, int width, int height) {
-        throw new UnsupportedOperationException("compile-only");
-    }
-
-    /** 继承自 GameActivity：把配置变化通知引擎。 */
-    protected void onConfigurationChangedNative(long handle, android.content.res.Configuration configuration) {
-        throw new UnsupportedOperationException("compile-only");
-    }
-
-    // native 层查询屏幕尺寸
-    public int getScreenWidth() {
-        throw new UnsupportedOperationException("compile-only");
-    }
-
-    public int getScreenHeight() {
-        throw new UnsupportedOperationException("compile-only");
-    }
-
-    public int getDisplayWidth() {
-        throw new UnsupportedOperationException("compile-only");
-    }
-
-    public int getDisplayHeight() {
-        throw new UnsupportedOperationException("compile-only");
-    }
-
-    /** 通知引擎尺寸变化。 */
-    public void nativeResize(int width, int height) {
-        throw new UnsupportedOperationException("compile-only");
-    }
-
     /** native 层每帧回调。 */
     public void tick() {
         throw new UnsupportedOperationException("compile-only");

@@ -108,8 +108,6 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity {
             throw error;
         }
         Bootstrap.record("on_create_exit", Bootstrap.detail("finishing", isFinishing()));
-        pip.keepSize();
-        pip.recordSizeMethods();
         try {
             String worldId = getIntent().getStringExtra(GameContract.EXTRA_WORLD_ID);
             String worldName = getIntent().getStringExtra(GameContract.EXTRA_WORLD_NAME);
@@ -238,51 +236,6 @@ public class NlGameActivity extends com.mojang.minecraftpe.MainActivity {
     public void onWindowFocusChanged(boolean focused) {
         if (focused || pip == null || !pip.keepsRunning()) {
             focusEngine(focused);
-        }
-    }
-
-    /** 小窗里窗口变小，但缓冲区仍是全屏尺寸：引擎的视口必须与缓冲区一致，否则只画左下角一块。 */
-    @Override
-    protected void onContentRectChangedNative(long handle, int x, int y, int width, int height) {
-        if (pip != null && pip.wanted()) {
-            super.onContentRectChangedNative(handle, 0, 0, pip.width("contentRect " + width + "x" + height), pip.height);
-        } else {
-            super.onContentRectChangedNative(handle, x, y, width, height);
-        }
-    }
-
-    @Override
-    protected void onConfigurationChangedNative(long handle, Configuration configuration) {
-        super.onConfigurationChangedNative(handle, pip != null && pip.wanted() ? pip.configuration : configuration);
-    }
-
-    // native 层直接查询的尺寸：同样必须是缓冲区的尺寸
-    @Override
-    public int getScreenWidth() {
-        return pip != null && pip.wanted() ? pip.width("getScreenWidth") : super.getScreenWidth();
-    }
-
-    @Override
-    public int getScreenHeight() {
-        return pip != null && pip.wanted() ? pip.height("getScreenHeight") : super.getScreenHeight();
-    }
-
-    @Override
-    public int getDisplayWidth() {
-        return pip != null && pip.wanted() ? pip.width("getDisplayWidth") : super.getDisplayWidth();
-    }
-
-    @Override
-    public int getDisplayHeight() {
-        return pip != null && pip.wanted() ? pip.height("getDisplayHeight") : super.getDisplayHeight();
-    }
-
-    @Override
-    public void nativeResize(int width, int height) {
-        if (pip != null && pip.wanted()) {
-            super.nativeResize(pip.width("nativeResize " + width + "x" + height), pip.height);
-        } else {
-            super.nativeResize(width, height);
         }
     }
 

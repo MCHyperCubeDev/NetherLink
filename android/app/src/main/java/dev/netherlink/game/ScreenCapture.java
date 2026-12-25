@@ -72,7 +72,7 @@ final class ScreenCapture {
             Bitmap frame;
             int copied;
             if (surface != null && surface.getWidth() > 0 && surface.getHeight() > 0) {
-                Rect size = surface.getHolder().getSurfaceFrame(); // 画中画里视图很小，缓冲区仍是全屏尺寸
+                Rect size = surface.getHolder().getSurfaceFrame();
                 frame = Bitmap.createBitmap(size.width(), size.height(), Bitmap.Config.ARGB_8888);
                 copied = copy(null, surface, frame);
             } else {
