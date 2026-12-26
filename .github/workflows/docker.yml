@@ -74,6 +74,7 @@ jobs:
           docker exec test netherlink-server healthcheck || { docker logs test; exit 1; }
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:25571/mcp)" = 401
           docker exec test python -c 'import asyncio, pathlib; from netherlink_server.docs import ask; print(asyncio.run(ask(pathlib.Path("/opt/mcdk/mcdk-asst-lite"), "minecraft_docs", "event StartDestroyBlockServerEvent --top 1")))' | grep -q playerId
+          docker exec test nlkctl drive add box alias remote=/tmp/box | grep connected
           docker rm -f test
 
       - name: Run it where the platform emulates the image's user

@@ -52,6 +52,9 @@ services:
       CONSOLE_PASSWORD: ${CONSOLE_PASSWORD:-}
       MCP_TOKEN: ${MCP_TOKEN:-}
       MCP_ALLOW: ${MCP_ALLOW:-}
+      RCLONE_CONF: ${RCLONE_CONF:-}
+      DRIVE_PATH: ${DRIVE_PATH:-}
+      DRIVE_AUTOSAVE: ${DRIVE_AUTOSAVE:-}
       MAX_FILE_MB: ${MAX_FILE_MB:-64}
       TZ: ${TZ:-Asia/Shanghai}
     volumes:

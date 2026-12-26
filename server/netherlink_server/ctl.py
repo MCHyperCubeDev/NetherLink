@@ -8,6 +8,13 @@
   nlkctl console user NAME          change the console's user name
   nlkctl console password [PASSWORD | --ask]
                                     change the console's password (random, given, or typed unseen)
+  nlkctl drive show                 the cloud drive (rclone) and whether it can be reached
+  nlkctl drive import BASE64        use this rclone.conf, given in base64
+  nlkctl drive add NAME TYPE KEY=VALUE...
+                                    add a drive that needs no browser, e.g. webdav or s3
+  nlkctl drive use REMOTE:FOLDER    the folder agents may use
+  nlkctl drive autosave on|off      keep every screenshot and recording there
+  nlkctl drive off                  forget the drive and its sign-in
   nlkctl connect                    join a Tailscale network: prints the link to open
   nlkctl disconnect                 leave it
   nlkctl tailscale ARGS...          the tailscale command, e.g. status, ip -4, funnel status
@@ -17,6 +24,7 @@ Changes count at once and sign out everybody who used the old login.
 
 from __future__ import annotations
 
+import asyncio
 import getpass
 import os
 import sys
@@ -24,7 +32,9 @@ import time
 
 from . import credentials, tailscale
 from .config import Config, ConfigError, load
+from .drive import Drive, on
 from .grants import Grants
+from .nlk import Refused
 
 
 def show(config: Config, store: credentials.Store) -> None:
@@ -53,6 +63,22 @@ def show(config: Config, store: credentials.Store) -> None:
         print(f"  Sign in   {state['AuthURL']}")
     for problem in state.get("Health") or []:
         print(f"  Warning   {problem}")
+
+
+def drive_status(drive: Drive) -> None:
+    remotes = drive.remotes()
+    print("Cloud drive")
+    print(f"  Remotes   {', '.join(f'{name} ({remote["type"]})' for name, remote in remotes.items()) or '(none: nlkctl drive import or add)'}")
+    if not remotes:
+        return
+    print(f"  Folder    {drive.root or '(choose one: nlkctl drive use REMOTE:FOLDER)'}")
+    print(f"  Autosave  {'on' if drive.autosave else 'off'}")
+    if drive.ready():
+        try:
+            asyncio.run(drive.check())
+            print("  State     connected")
+        except Refused as problem:
+            print(f"  State     {problem}")
 
 
 def main() -> int:
@@ -99,6 +125,24 @@ def main() -> int:
                     password = rest[0] if rest else credentials.new_password()
                 store.change(console_password=password)
                 print("Password changed" if rest == ["--ask"] else f"Password: {password}")
+            case ["drive", *rest]:
+                drive = Drive(config)
+                match rest:
+                    case ["show"]:
+                        pass
+                    case ["import", text]:
+                        drive.load(text)
+                    case ["add", name, kind, *options]:
+                        asyncio.run(drive.add(name, kind, options))
+                    case ["use", root]:
+                        drive.use(root)
+                    case ["autosave", "on" | "off" as wanted]:
+                        drive.set_autosave(on(wanted))
+                    case ["off"]:
+                        drive.off()
+                    case _:
+                        raise ValueError("Use drive show, import, add, use, autosave or off; see: nlkctl")
+                drive_status(drive)
             case ["connect" | "disconnect" | "tailscale", *_] if not config.tailscale_socket:
                 raise ValueError("TAILSCALE_SOCKET is not set")
             case ["connect"]:
@@ -116,7 +160,7 @@ def main() -> int:
     except FileNotFoundError as error:
         print(f"nlkctl: {error.filename or 'file'} not found; has the server started?", file=sys.stderr)
         return 1
-    except (ConfigError, ValueError, OSError) as error:
+    except (ConfigError, Refused, ValueError, OSError) as error:
         print(f"nlkctl: {error}", file=sys.stderr)
         return 1
     return 0

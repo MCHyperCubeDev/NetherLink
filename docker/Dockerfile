@@ -55,6 +55,8 @@ USER 10001:10001
 # does both, from the console or nlkctl.
 ENTRYPOINT ["tailscaled", "--tun=userspace-networking", "--statedir=/state", "--socket=/socket/tailscaled.sock"]
 
+FROM rclone/rclone:1.76.1 AS rclone
+
 FROM python:3.13-slim-trixie AS server
 COPY server/requirements.txt /tmp/
 RUN pip install --no-cache-dir -r /tmp/requirements.txt && rm /tmp/requirements.txt
@@ -64,6 +66,7 @@ RUN pip install --no-cache-dir --no-deps /tmp/server && rm -r /tmp/server \
     && mkdir /data /socket && chown 10001:10001 /data /socket
 COPY --from=nlk /build/src/host/cli/nlk /usr/local/bin/
 COPY --from=tailscale /usr/local/bin/tailscale /usr/local/bin/
+COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/
 COPY --from=workbench /build/site /opt/netherlink/site
 COPY --from=fonts /fonts /opt/netherlink/site
 COPY --from=docs /mcdk /opt/mcdk

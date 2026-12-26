@@ -18,6 +18,7 @@ class Config:
     home: Path = Path("/data")
     file_limit: int = 64 * 1024 * 1024  # of one file in a pushed mod
     nlk: str = "nlk"
+    rclone: str = "rclone"  # optional: without it there is no cloud drive
     listen: str = "nl+tcp://127.0.0.1:47100"
     public_address: str = ""
     public_url: str = ""
@@ -78,6 +79,7 @@ def load(env: Mapping[str, str] = os.environ) -> Config:
             home=Path(text("NLK_HOME", "/data")),
             file_limit=int(text("MAX_FILE_MB", "64")) * 1024 * 1024,
             nlk=text("NLK_BIN", "nlk"),
+            rclone=text("RCLONE_BIN", "rclone"),
             listen=text("NLK_LISTEN", Config.listen),
             public_address=text("PUBLIC_ADDR", ""),
             public_url=text("PUBLIC_URL", "").rstrip("/"),

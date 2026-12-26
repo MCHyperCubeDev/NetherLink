@@ -84,6 +84,12 @@ class Recorder:
         shown, sheets = await self.frames(number, 0, 0, PER_SHEET)
         return {"recording": number, "seconds": round(made["duration_ms"] / 1000, 1), **about, **shown}, sheets
 
+    def video(self, number: int) -> bytes:
+        self._forget()
+        if number not in self._kept:
+            raise Refused("没有这段录像，或已过期。服务器只保留最近 3 段，最多 30 分钟。")
+        return self._kept[number].video
+
     async def frames(self, number: int, start: float, end: float, count: int) -> tuple[dict[str, Any], list[bytes]]:
         """count frames spread evenly from start to end (0: the end of the recording)."""
         self._forget()

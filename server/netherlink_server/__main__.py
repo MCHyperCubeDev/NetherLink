@@ -17,6 +17,7 @@ import uvicorn
 from . import config as settings
 from . import console, tailscale, tools
 from .credentials import Store
+from .drive import Drive
 from .nlk import Activity, Nlk
 from .push import Pusher
 
@@ -74,6 +75,11 @@ async def serve(config: settings.Config) -> None:
         log.info("created an MCP token and a console login; read them with: nlkctl show")
     store.preset(os.environ)
     log.info("agents may use: %s", ", ".join(store.get().mcp_allow))
+    drive = Drive(config)
+    try:
+        drive.preset(os.environ)
+    except ValueError as problem:
+        log.error("the cloud drive is not set up: %s", problem)  # an extra; the rest works without it
     nlk = Nlk(config)
     await nlk.load_schema()
     background = [asyncio.create_task(nlk.supervise())] if config.run_daemon else []
@@ -90,7 +96,7 @@ async def serve(config: settings.Config) -> None:
             background.append(asyncio.create_task(typed_commands()))
         if config.tailscale_socket:
             background.append(asyncio.create_task(publisher.follow()))
-        mcp = tools.app(tools.create(config, store, nlk, pusher), config, store, pusher)
+        mcp = tools.app(tools.create(config, store, nlk, pusher, drive), config, store, pusher)
         web = console.Console(config, store, nlk, activity, publisher).app()
         servers = [http(mcp, config.bind, config.mcp_port), http(web, config.console_bind, config.console_port)]
         log.info("MCP on %s:%s, console on %s:%s", config.bind, config.mcp_port, config.console_bind, config.console_port)

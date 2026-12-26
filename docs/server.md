@@ -153,6 +153,46 @@ git archive --format=tar.gz HEAD | curl -sST - 地址
 - 手机必须在线。中途断线时，手机上可能只更新了一部分文件，重新推送即可，已传完的不会重传。
 - 单个文件默认不超过 64 MB（`MAX_FILE_MB`）。
 
+### 连接网盘（可选）
+
+通过 [rclone](https://rclone.org/overview/) 连接网盘，它支持的网盘都能用。没有设置时，下面的工具不会出现。
+
+| 工具 | 作用 | 权限 |
+|---|---|---|
+| `drive_push_mod` | 把网盘里的 Mod 装到手机，先预览再写入 | `sync` |
+| `drive_save` | 把截图或最近的录屏存到网盘 | `read` |
+| `drive_list` | 查看网盘里的文件 | `read` |
+
+**OneDrive、Google Drive 等要在浏览器里登录的网盘**：在自己的电脑上[安装 rclone](https://rclone.org/downloads/)，运行 `rclone config` 添加网盘，不要给配置设密码。再用 `rclone config file` 找到配置文件，把它转成一行 base64。
+
+Linux：
+
+```bash
+base64 -w0 ~/.config/rclone/rclone.conf
+```
+
+Windows（PowerShell）：
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:APPDATA\rclone\rclone.conf")) | Set-Clipboard
+```
+
+把结果填进环境变量 `RCLONE_CONF` 后重启，或者运行 `nlkctl drive import 结果`。
+
+**WebDAV、S3 等用密码或密钥的网盘**可以直接添加。类型和参数名见 rclone 的文档，例如坚果云（密码用“第三方应用密码”）：
+
+```bash
+nlkctl drive add nut webdav url=https://dav.jianguoyun.com/dav/ vendor=other user=邮箱 pass=应用密码
+```
+
+百度、阿里、夸克等 rclone 不直接支持的网盘，可以先用 AList 之类的服务转成 WebDAV。
+
+- Agent 只能使用一个文件夹，默认是 `网盘名:NetherLink`，没有就自动新建。改用别的：`nlkctl drive use 网盘名:文件夹`，或环境变量 `DRIVE_PATH`。S3 类存储和配置了多个网盘时必须自己指定，S3 写成 `名称:桶/文件夹`。
+- `nlkctl drive autosave on`（或 `DRIVE_AUTOSAVE=1`）会把 Agent 的每张截图和每段录屏都存到网盘。默认关闭，只在需要时保存。文件在 `screenshots` 和 `recordings` 里，按时间命名，不会覆盖或删除已有文件。
+- Mod 可以是 `.zip`、`.mcpack`、`.mcaddon`、`.tar`、`.tar.gz` 或文件夹，边读边写进手机，容器里不留副本。预览和写入各读一遍。文件多时用压缩包，文件夹要逐个读取，会很慢。
+- `nlkctl drive show` 检查能否连上，`nlkctl drive off` 删除服务器上的网盘配置。
+- 网盘登录信息以明文存在数据目录的 `rclone.conf` 里，能进入容器的人都能读到，它能访问的可能不止这一个文件夹。建议用单独的账号，或只授权一个文件夹的密钥。
+
 ### 上架前的机审预检
 
 `mod_audit_url` 按网易公开的机审规则检查模组，不需要手机，也不改动任何文件。Agent 拿到一次性地址后，用和推送相同的命令把包传给服务器，读完即丢弃。需要 `read` 权限。

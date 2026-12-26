@@ -208,6 +208,9 @@ class Incoming:
         part, self._rest = self._rest[:size], self._rest[size:]
         return part
 
+    def entries(self, limit: int) -> Iterator[tuple[str, int, Any]]:
+        return entries(self, limit)
+
 
 @contextlib.contextmanager
 def reading() -> Iterator[None]:
@@ -226,6 +229,18 @@ class Content:
             return self._data.read(size)
 
 
+def plain_file(name: str, size: int, limit: int, seen: set[str]) -> bool:
+    """Whether a file of an archive counts; refuses what must not be there."""
+    if skipped(relative(name)):
+        return False
+    if name in seen:
+        raise Refused(f"文件重复：{name}")
+    seen.add(name)
+    if size > limit:
+        raise Refused(f"{name} 超过单个文件上限 {limit // 1024 // 1024} MB")
+    return True
+
+
 def entries(source: Incoming, limit: int) -> Iterator[tuple[str, int, Content]]:
     """The plain files of a tar stream, compressed or not, without those nlk leaves out."""
     seen: set[str] = set()
@@ -237,11 +252,7 @@ def entries(source: Incoming, limit: int) -> Iterator[tuple[str, int, Content]]:
                     continue
                 if not entry.isreg():
                     raise Refused(f"不支持链接和特殊文件：{name}（打包时加 --dereference 或排除它）")
-                if name in seen:
-                    raise Refused(f"文件重复：{name}")
-                seen.add(name)
-                if entry.size > limit:
-                    raise Refused(f"{name} 超过单个文件上限 {limit // 1024 // 1024} MB")
+                plain_file(name, entry.size, limit, seen)
                 data = archive.extractfile(entry)
                 assert data is not None
                 yield name, entry.size, Content(data)
@@ -274,12 +285,14 @@ class Pusher:
         return self._issue(Ticket("", paths, "none", time.monotonic() + TICKET_SECONDS, audit=True))
 
     async def receive(self, key: str, body: AsyncIterator[bytes], audit: bool = False) -> dict[str, Any] | None:
-        """One pass; None if the address is not valid."""
+        """One pass over a tar an agent sends; None if the address is not valid."""
+        return await self.run(key, Incoming(body, asyncio.get_running_loop()), audit)
+
+    async def run(self, key: str, source: Incoming, audit: bool = False) -> dict[str, Any] | None:
         ticket = self._tickets.get(key)
         if ticket is None or ticket.audit != audit or ticket.expires < time.monotonic():
             return None
         del self._tickets[key]
-        source = Incoming(body, asyncio.get_running_loop())
         if audit:
             return await asyncio.to_thread(self._audit, Audit(ticket.paths), source)
         if ticket.packs is None:
@@ -287,7 +300,7 @@ class Pusher:
         return await self._apply(ticket, source)
 
     def _audit(self, audit: Audit, source: Incoming) -> dict[str, Any]:
-        for name, size, data in entries(source, self.limit):
+        for name, size, data in source.entries(self.limit):
             audit.add(name, size, data)
         return audit.report()
 
@@ -302,7 +315,7 @@ class Pusher:
 
     def _hash(self, source: Incoming) -> tuple[dict[str, File], dict[str, bytes]]:
         files, manifests = {}, {}
-        for name, size, data in entries(source, self.limit):
+        for name, size, data in source.entries(self.limit):
             state, digest, start = mark(b""), hashlib.sha256(), b""
             while chunk := data.read(1 << 18):
                 state = mark(chunk, state)
@@ -344,7 +357,7 @@ class Pusher:
     def _forward(self, source: Incoming, changed: dict[str, tuple[Pack, str]]) -> None:
         left = dict(changed)
         with Batch(lambda files: source.wait(self._send(files))) as batch:
-            for name, _, data in entries(source, self.limit):
+            for name, _, data in source.entries(self.limit):
                 if name not in left:
                     continue
                 pack, path = left.pop(name)
