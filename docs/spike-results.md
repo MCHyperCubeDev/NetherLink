@@ -44,7 +44,7 @@
   - 应用创建的虚拟屏一律是"不可信显示"（创建者能读取其中的全部画面）；
   - 在不可信显示上启动 Activity，除了 `allowEmbedded`，调用方还必须持有 `ACTIVITY_EMBEDDING` 权限（signature|privileged），或者该 uid 已有 Activity 在这块屏上（这本身就需要先启动一次）；
   - 可信显示需要 `ADD_TRUSTED_DISPLAY`；`VirtualDeviceManager` 需要 `CREATE_VIRTUAL_DEVICE` 或系统伴侣角色。普通应用都拿不到。
-- 结论：普通应用无法让游戏脱离真实屏幕运行。验证代码已撤除。有 root 时改由 shell 身份的辅助进程创建可信虚拟屏，见 design.md"后台与息屏"（待真机验证）。
+- 结论：普通应用无法让游戏脱离真实屏幕运行。验证代码已撤除。有 root 时改由 shell 身份的辅助进程创建可信虚拟屏，见 design.md"后台与息屏"（2026-12-26 小米真机可行）。
 - 相关约束：
   - 游戏只有在真实屏幕上可见时才运行；
   - 真正息屏或切到后台后，渲染表面被回收、引擎暂停；
