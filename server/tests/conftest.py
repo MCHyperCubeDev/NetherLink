@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import random
 import socket
 import subprocess
 import sys
@@ -17,10 +18,19 @@ TOKEN = "t" * 40
 PASSWORD = "correct horse battery"
 
 
-def free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+def free_ports(count: int) -> list[int]:
+    """Below the range the system hands out by itself, or something else could take one before the server does."""
+    found: list[int] = []
+    for port in random.sample(range(20000, 32000), 200):
+        with socket.socket() as sock:
+            try:
+                sock.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+        found.append(port)
+        if len(found) == count:
+            return found
+    raise RuntimeError("No free ports")
 
 
 class Running:
@@ -30,7 +40,7 @@ class Running:
             path.mkdir(parents=True)
         for name in ("index.html", "login.html", "login.js", "style.css", "app.js"):
             (self.site / name).write_text(f"<{name}>")
-        self.mcp_port, self.console_port = free_port(), free_port()
+        self.mcp_port, self.console_port = free_ports(2)
         self.mcp, self.console = (f"http://127.0.0.1:{port}" for port in (self.mcp_port, self.console_port))
         settings = {
             "PATH": os.environ["PATH"], "NLK_BIN": str(HERE / "fake_nlk.py"), "NLK_HOME": str(self.home),
